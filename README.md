@@ -39,7 +39,30 @@ back/
    ```
 3. **Documentation interactive Swagger** :
    - [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-4. **Exécuter les tests** :
+4. **Installer les outils de dev** (tests, ruff, pylint) :
    ```powershell
-   pytest -v
+   pip install -r requirements-dev.txt
    ```
+5. **Tests + couverture (minimum 80 %)** :
+   ```powershell
+   pytest --cov=app --cov-branch --cov-report=term-missing --cov-fail-under=80
+   ```
+6. **Linting** :
+   ```powershell
+   ruff check .
+   ruff format --check .
+   pylint app tests
+   ```
+
+La CI GitHub (`.github/workflows/ci.yml`) exécute ces étapes : tests/couverture d'abord, puis lint.
+
+
+## Tests d'intégration (front + back)
+
+Le job integration de la CI (après tests et lint) clone le repo front (Anolteam/ingeco-front, même branche si elle existe, sinon `dev`), démarre ce back et lance les tests Playwright du front.
+
+**Secret à ajouter dans ce repo** (*Settings → Secrets and variables → Actions*) :
+
+| Secret | Contenu |
+|---|---|
+| `FRONT_REPO_TOKEN` | PAT fine-grained avec accès **Contents : Read** sur `Anolteam/ingeco-front` |

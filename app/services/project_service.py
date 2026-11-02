@@ -1,14 +1,13 @@
-from typing import List
+from app.core.exceptions import NotFoundException
 from app.repositories.project_repository import IProjectRepository
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
-from app.core.exceptions import NotFoundException
 
 
 class ProjectService:
     def __init__(self, repository: IProjectRepository):
         self._repo = repository
 
-    async def get_all_projects(self) -> List[ProjectRead]:
+    async def get_all_projects(self) -> list[ProjectRead]:
         return await self._repo.list_all()
 
     async def get_project(self, project_id: str) -> ProjectRead:
