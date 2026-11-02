@@ -1,14 +1,14 @@
-from typing import List
 from fastapi import APIRouter, Depends, status
+
 from app.api.deps import get_project_service
-from app.services.project_service import ProjectService
-from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.core.responses import APIResponse
+from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.services.project_service import ProjectService
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-@router.get("", response_model=APIResponse[List[ProjectRead]])
+@router.get("", response_model=APIResponse[list[ProjectRead]])
 async def list_projects(
     service: ProjectService = Depends(get_project_service),
 ):
