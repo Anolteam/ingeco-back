@@ -1,15 +1,15 @@
 from abc import ABC, abstractmethod
-from typing import List, Optional
-from app.schemas.project import ProjectRead, ProjectCreate, ProjectUpdate
+
+from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 
 
 class IProjectRepository(ABC):
     @abstractmethod
-    async def list_all(self) -> List[ProjectRead]:
+    async def list_all(self) -> list[ProjectRead]:
         pass
 
     @abstractmethod
-    async def get_by_id(self, project_id: str) -> Optional[ProjectRead]:
+    async def get_by_id(self, project_id: str) -> ProjectRead | None:
         pass
 
     @abstractmethod
@@ -17,7 +17,7 @@ class IProjectRepository(ABC):
         pass
 
     @abstractmethod
-    async def update(self, project_id: str, project_in: ProjectUpdate) -> Optional[ProjectRead]:
+    async def update(self, project_id: str, project_in: ProjectUpdate) -> ProjectRead | None:
         pass
 
     @abstractmethod

@@ -3,3 +3,47 @@ minversion = "6.0"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_empty = true
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "C4", "SIM", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
+# AppException is the established base-class name across the project.
+"app/core/exceptions.py" = ["N818"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency injection relies on Depends() in argument defaults.
+extend-immutable-calls = ["fastapi.Depends"]
+
+[tool.pylint.main]
+source-roots = ["."]
+ignore-paths = ["^\\.venv/.*"]
+
+[tool.pylint.format]
+max-line-length = 100
+
+[tool.pylint."messages control"]
+disable = [
+    "missing-module-docstring",
+    "missing-function-docstring",
+    "missing-class-docstring",
+    "too-few-public-methods",
+    # pytest fixtures are injected by argument name.
+    "redefined-outer-name",
+]

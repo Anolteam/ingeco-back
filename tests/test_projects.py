@@ -1,5 +1,6 @@
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
 
 
@@ -25,13 +26,13 @@ async def test_crud_projects(client: AsyncClient):
     assert resp.status_code == 200
     res_json = resp.json()
     assert res_json["success"] is True
-    initial_count = len(res_json["data"])
+    assert any(p["id"] == "proj-1" for p in res_json["data"])
 
     # 2. Create a new project
     payload = {
         "title": "Nouveau Projet Test",
         "description": "Description test",
-        "status": "pending"
+        "status": "pending",
     }
     create_resp = await client.post("/api/v1/projects", json=payload)
     assert create_resp.status_code == 201

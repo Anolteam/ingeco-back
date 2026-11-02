@@ -1,18 +1,18 @@
 import uuid
-from datetime import datetime, timezone
-from typing import List, Optional, Dict
+from datetime import UTC, datetime
+
 from app.repositories.project_repository import IProjectRepository
-from app.schemas.project import ProjectRead, ProjectCreate, ProjectUpdate
+from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 
 
 class InMemoryProjectRepository(IProjectRepository):
     """Thread-safe in-memory store for demonstration / testing."""
 
     def __init__(self):
-        self._items: Dict[str, ProjectRead] = {}
+        self._items: dict[str, ProjectRead] = {}
         # Seed an initial sample project
         sample_id = "proj-1"
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         self._items[sample_id] = ProjectRead(
             id=sample_id,
             title="Projet Ingeco Démo",
@@ -22,15 +22,15 @@ class InMemoryProjectRepository(IProjectRepository):
             updated_at=now,
         )
 
-    async def list_all(self) -> List[ProjectRead]:
+    async def list_all(self) -> list[ProjectRead]:
         return list(self._items.values())
 
-    async def get_by_id(self, project_id: str) -> Optional[ProjectRead]:
+    async def get_by_id(self, project_id: str) -> ProjectRead | None:
         return self._items.get(project_id)
 
     async def create(self, project_in: ProjectCreate) -> ProjectRead:
         project_id = str(uuid.uuid4())
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         project = ProjectRead(
             id=project_id,
             title=project_in.title,
@@ -42,7 +42,7 @@ class InMemoryProjectRepository(IProjectRepository):
         self._items[project_id] = project
         return project
 
-    async def update(self, project_id: str, project_in: ProjectUpdate) -> Optional[ProjectRead]:
+    async def update(self, project_id: str, project_in: ProjectUpdate) -> ProjectRead | None:
         existing = self._items.get(project_id)
         if not existing:
             return None
@@ -51,7 +51,7 @@ class InMemoryProjectRepository(IProjectRepository):
         updated = existing.model_copy(
             update={
                 **update_data,
-                "updated_at": datetime.now(timezone.utc),
+                "updated_at": datetime.now(UTC),
             }
         )
         self._items[project_id] = updated

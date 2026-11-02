@@ -1,11 +1,11 @@
-from pydantic import BaseModel, ConfigDict
-from typing import Optional
 from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
 
 
 class ProjectBase(BaseModel):
     title: str
-    description: Optional[str] = None
+    description: str | None = None
     status: str = "active"
 
 
@@ -14,9 +14,9 @@ class ProjectCreate(ProjectBase):
 
 
 class ProjectUpdate(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
-    status: Optional[str] = None
+    title: str | None = None
+    description: str | None = None
+    status: str | None = None
 
 
 class ProjectRead(ProjectBase):
