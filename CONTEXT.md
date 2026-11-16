@@ -32,20 +32,26 @@ The codebase strictly adheres to Hexagonal / Clean Architecture to decouple core
 back/
 ├── app/
 │   ├── api/             # Primary / Inbound Adapters: FastAPI HTTP Routers & Dependency Injection
-│   │   ├── deps.py      # Dependency injection providers (Repositories, Services)
+│   │   ├── deps.py      # Dependency injection providers (Repositories, Services, Current User)
 │   │   └── v1/
-│   │       ├── endpoints/ # Route handlers per domain resource
+│   │       ├── endpoints/ # Route handlers per domain resource (auth, projects)
 │   │       └── router.py  # Aggregator for v1 API routes
-│   ├── core/            # Cross-cutting concerns: Config, envelope responses, error handling
+│   ├── core/            # Cross-cutting concerns: Config, security, envelope responses, error handling
 │   │   ├── config.py    # Pydantic BaseSettings (environment variables)
 │   │   ├── exceptions.py# Domain and HTTP custom exception classes
-│   │   └── responses.py # Standardized API response envelopes
+│   │   ├── responses.py # Standardized API response envelopes
+│   │   └── security.py  # Password hashing (PBKDF2) & JWT HS256 signing/verification
 │   ├── repositories/    # Secondary / Outbound Ports and Adapters
 │   │   ├── project_repository.py         # Abstract base port (Protocol/ABC)
-│   │   └── memory_project_repository.py  # In-memory implementation (default / testing)
+│   │   ├── memory_project_repository.py  # In-memory implementation (default / testing)
+│   │   ├── user_repository.py            # Abstract user port (IUserRepository)
+│   │   ├── memory_user_repository.py     # In-memory user adapter (default / testing)
+│   │   └── mysql_user_repository.py      # MySQL adapter aligned with db/init.sql
 │   ├── schemas/         # Data Transfer Objects (DTOs) via Pydantic v2
-│   │   └── project.py   # Request and response models
+│   │   ├── project.py   # Project request and response models
+│   │   └── user.py      # User, profile specialization, login & token DTOs
 │   ├── services/        # Application / Domain Layer: Business logic and use cases
+│   │   ├── auth_service.py
 │   │   └── project_service.py
 │   └── main.py          # Application entrypoint, CORS configuration, exception handlers
 ├── tests/               # Pytest test suite (unit and integration)

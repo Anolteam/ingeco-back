@@ -22,6 +22,21 @@ class ValidationException(AppException):
         super().__init__(message=message, status_code=422, details=details)
 
 
+class ConflictException(AppException):
+    def __init__(self, message: str = "Resource conflict", details=None):
+        super().__init__(message=message, status_code=409, details=details)
+
+
+class UnauthorizedException(AppException):
+    def __init__(self, message: str = "Invalid credentials", details=None):
+        super().__init__(message=message, status_code=401, details=details)
+
+
+class ForbiddenException(AppException):
+    def __init__(self, message: str = "Access forbidden", details=None):
+        super().__init__(message=message, status_code=403, details=details)
+
+
 async def app_exception_handler(_request: Request, exc: AppException) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
