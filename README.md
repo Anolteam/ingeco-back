@@ -9,17 +9,25 @@ back/
 │   │   ├── deps.py     # Injection de dépendances FastAPI
 │   │   └── v1/
 │   │       ├── endpoints/
+│   │       │   ├── auth.py
+│   │       │   └── projects.py
 │   │       └── router.py
-│   ├── core/           # Configuration globale, exceptions et réponses enveloppes
+│   ├── core/           # Configuration globale, sécurité, exceptions et réponses enveloppes
 │   │   ├── config.py
 │   │   ├── exceptions.py
-│   │   └── responses.py
+│   │   ├── responses.py
+│   │   └── security.py
 │   ├── repositories/   # Couche Données / Abstractions des accès (Interfaces + Implémentations)
 │   │   ├── project_repository.py
-│   │   └── memory_project_repository.py
+│   │   ├── memory_project_repository.py
+│   │   ├── user_repository.py
+│   │   ├── memory_user_repository.py
+│   │   └── mysql_user_repository.py
 │   ├── schemas/        # Schémas de validation Pydantic v2 (DTOs)
-│   │   └── project.py
+│   │   ├── project.py
+│   │   └── user.py
 │   ├── services/       # Couche Métier / Use cases
+│   │   ├── auth_service.py
 │   │   └── project_service.py
 │   └── main.py         # Factory de l'application FastAPI & middlewares
 ├── tests/              # Tests unitaires et d'intégration avec pytest & httpx

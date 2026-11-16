@@ -14,6 +14,18 @@ class Settings(BaseSettings):
     HOST: str = "127.0.0.1"
     PORT: int = 8000
 
+    # Authentication & JWT
+    JWT_SECRET_KEY: str = "ingeco-dev-secret-key-change-in-production-32chars"  # noqa: S105
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+
+    # MySQL Database (used when MySQL repository is active)
+    DATABASE_HOST: str | None = None
+    DATABASE_PORT: int = 3306
+    DATABASE_NAME: str = "ingeco_db"
+    DATABASE_USER: str = "ingeco_user"
+    DATABASE_PASSWORD: str = ""
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: str | list[str]) -> list[str]:
