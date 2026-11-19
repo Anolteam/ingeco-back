@@ -1,0 +1,101 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Path, Query, status
+
+from app.api.deps import get_current_user, get_formation_service
+from app.core.responses import APIResponse
+from app.schemas.formation import (
+    CategorieFormation,
+    FormationCreate,
+    FormationRead,
+    FormationUpdate,
+    PreinscriptionCreate,
+    PreinscriptionRead,
+)
+from app.schemas.user import UserRead
+from app.services.formation_service import FormationService
+
+router = APIRouter(prefix="/formations", tags=["formations"])
+FormationId = Annotated[int, Path(gt=0)]
+
+
+@router.get("", response_model=APIResponse[list[FormationRead]])
+async def list_formations(
+    categorie: Annotated[CategorieFormation | None, Query()] = None,
+    search: Annotated[str | None, Query(max_length=150)] = None,
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[list[FormationRead]]:
+    """Browse the public catalogue, including modules and workshops."""
+    formations = await service.list_formations(categorie=categorie, search=search)
+    return APIResponse(data=formations, message="Formations retrieved successfully")
+
+
+# Declare this static path before /{formation_id} so it is not parsed as an integer ID.
+@router.get("/preinscriptions", response_model=APIResponse[list[PreinscriptionRead]])
+async def list_preinscriptions(
+    formation_id: Annotated[int | None, Query(gt=0)] = None,
+    current_user: UserRead = Depends(get_current_user),
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[list[PreinscriptionRead]]:
+    """Retrieve expressions of interest for the administration interface (admin only)."""
+    preinscriptions = await service.list_preinscriptions(current_user, formation_id)
+    return APIResponse(data=preinscriptions, message="Preinscriptions retrieved successfully")
+
+
+@router.get("/{formation_id}", response_model=APIResponse[FormationRead])
+async def get_formation(
+    formation_id: FormationId,
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[FormationRead]:
+    """Read a public formation detail."""
+    formation = await service.get_formation(formation_id)
+    return APIResponse(data=formation, message="Formation retrieved successfully")
+
+
+@router.post("", response_model=APIResponse[FormationRead], status_code=status.HTTP_201_CREATED)
+async def create_formation(
+    formation_in: FormationCreate,
+    current_user: UserRead = Depends(get_current_user),
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[FormationRead]:
+    """Create a formation (admin only)."""
+    formation = await service.create_formation(formation_in, current_user)
+    return APIResponse(data=formation, message="Formation created successfully")
+
+
+@router.patch("/{formation_id}", response_model=APIResponse[FormationRead])
+async def update_formation(
+    formation_id: FormationId,
+    formation_in: FormationUpdate,
+    current_user: UserRead = Depends(get_current_user),
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[FormationRead]:
+    """Partially update a formation (admin only)."""
+    formation = await service.update_formation(formation_id, formation_in, current_user)
+    return APIResponse(data=formation, message="Formation updated successfully")
+
+
+@router.delete("/{formation_id}", response_model=APIResponse[None])
+async def delete_formation(
+    formation_id: FormationId,
+    current_user: UserRead = Depends(get_current_user),
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[None]:
+    """Delete a formation without preinscriptions (admin only)."""
+    await service.delete_formation(formation_id, current_user)
+    return APIResponse(data=None, message="Formation deleted successfully")
+
+
+@router.post(
+    "/{formation_id}/preinscriptions",
+    response_model=APIResponse[PreinscriptionRead],
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_preinscription(
+    formation_id: FormationId,
+    preinscription_in: PreinscriptionCreate,
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[PreinscriptionRead]:
+    """Submit public interest in a formation; this does not confirm admission."""
+    preinscription = await service.create_preinscription(formation_id, preinscription_in)
+    return APIResponse(data=preinscription, message="Preinscription received successfully")

@@ -1,0 +1,100 @@
+from datetime import UTC, datetime
+
+from app.core.exceptions import ConflictException, NotFoundException
+from app.repositories.formation_repository import IFormationRepository
+from app.schemas.formation import (
+    FormationCreate,
+    FormationRead,
+    FormationUpdate,
+    PreinscriptionCreate,
+    PreinscriptionRead,
+)
+
+
+class InMemoryFormationRepository(IFormationRepository):
+    """Process-local prototype storage; all data is lost when the process restarts."""
+
+    def __init__(self) -> None:
+        self._formations: dict[int, FormationRead] = {}
+        self._preinscriptions: dict[int, PreinscriptionRead] = {}
+        self._next_formation_id = 1
+        self._next_preinscription_id = 1
+
+    async def list_all(self) -> list[FormationRead]:
+        return sorted(self._formations.values(), key=lambda item: item.id_formation, reverse=True)
+
+    async def get_by_id(self, formation_id: int) -> FormationRead | None:
+        return self._formations.get(formation_id)
+
+    async def create(self, formation_in: FormationCreate) -> FormationRead:
+        now = datetime.now(UTC)
+        formation = FormationRead(
+            **formation_in.model_dump(),
+            id_formation=self._next_formation_id,
+            created_at=now,
+            updated_at=now,
+        )
+        self._formations[formation.id_formation] = formation
+        self._next_formation_id += 1
+        return formation
+
+    async def update(
+        self, formation_id: int, formation_in: FormationUpdate
+    ) -> FormationRead | None:
+        existing = self._formations.get(formation_id)
+        if existing is None:
+            return None
+        updated = FormationRead.model_validate(
+            {
+                **existing.model_dump(),
+                **formation_in.model_dump(exclude_unset=True),
+                "updated_at": datetime.now(UTC),
+            }
+        )
+        self._formations[formation_id] = updated
+        return updated
+
+    async def delete(self, formation_id: int) -> bool:
+        if any(item.id_formation == formation_id for item in self._preinscriptions.values()):
+            raise ConflictException("Cannot delete a formation with existing preinscriptions")
+        return self._formations.pop(formation_id, None) is not None
+
+    async def create_preinscription(
+        self, formation_id: int, preinscription_in: PreinscriptionCreate
+    ) -> PreinscriptionRead:
+        if formation_id not in self._formations:
+            raise NotFoundException(f"Formation with ID '{formation_id}' not found.")
+        if any(
+            item.id_formation == formation_id and item.email == preinscription_in.email
+            for item in self._preinscriptions.values()
+        ):
+            raise ConflictException("A preinscription already exists for this email and formation")
+        preinscription = PreinscriptionRead(
+            **preinscription_in.model_dump(),
+            id_preinscription=self._next_preinscription_id,
+            id_formation=formation_id,
+            created_at=datetime.now(UTC),
+        )
+        self._preinscriptions[preinscription.id_preinscription] = preinscription
+        self._next_preinscription_id += 1
+        return preinscription
+
+    async def list_preinscriptions(
+        self, formation_id: int | None = None
+    ) -> list[PreinscriptionRead]:
+        return sorted(
+            (
+                item
+                for item in self._preinscriptions.values()
+                if formation_id is None or item.id_formation == formation_id
+            ),
+            key=lambda item: item.id_preinscription,
+            reverse=True,
+        )
+
+
+_global_formation_repo = InMemoryFormationRepository()
+
+
+def get_formation_repository() -> IFormationRepository:
+    return _global_formation_repo
