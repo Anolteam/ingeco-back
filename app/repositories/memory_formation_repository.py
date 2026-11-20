@@ -6,8 +6,10 @@ from app.schemas.formation import (
     FormationCreate,
     FormationRead,
     FormationUpdate,
+    PreinscriptionAdminRead,
     PreinscriptionCreate,
-    PreinscriptionRead,
+    PreinscriptionUpdate,
+    StatutPreinscription,
 )
 
 
@@ -16,7 +18,7 @@ class InMemoryFormationRepository(IFormationRepository):
 
     def __init__(self) -> None:
         self._formations: dict[int, FormationRead] = {}
-        self._preinscriptions: dict[int, PreinscriptionRead] = {}
+        self._preinscriptions: dict[int, PreinscriptionAdminRead] = {}
         self._next_formation_id = 1
         self._next_preinscription_id = 1
 
@@ -60,37 +62,61 @@ class InMemoryFormationRepository(IFormationRepository):
         return self._formations.pop(formation_id, None) is not None
 
     async def create_preinscription(
-        self, formation_id: int, preinscription_in: PreinscriptionCreate
-    ) -> PreinscriptionRead:
+        self, formation_id: int, preinscription_in: PreinscriptionCreate, user_id: int
+    ) -> PreinscriptionAdminRead:
         if formation_id not in self._formations:
             raise NotFoundException(f"Formation with ID '{formation_id}' not found.")
         if any(
-            item.id_formation == formation_id and item.email == preinscription_in.email
+            item.id_formation == formation_id and item.id_utilisateur == user_id
             for item in self._preinscriptions.values()
         ):
-            raise ConflictException("A preinscription already exists for this email and formation")
-        preinscription = PreinscriptionRead(
+            raise ConflictException(
+                "A preinscription already exists for this account and formation"
+            )
+        now = datetime.now(UTC)
+        preinscription = PreinscriptionAdminRead(
             **preinscription_in.model_dump(),
             id_preinscription=self._next_preinscription_id,
             id_formation=formation_id,
-            created_at=datetime.now(UTC),
+            id_utilisateur=user_id,
+            created_at=now,
+            updated_at=now,
         )
         self._preinscriptions[preinscription.id_preinscription] = preinscription
         self._next_preinscription_id += 1
         return preinscription
 
     async def list_preinscriptions(
-        self, formation_id: int | None = None
-    ) -> list[PreinscriptionRead]:
+        self,
+        formation_id: int | None = None,
+        statut: StatutPreinscription | None = None,
+    ) -> list[PreinscriptionAdminRead]:
         return sorted(
             (
                 item
                 for item in self._preinscriptions.values()
-                if formation_id is None or item.id_formation == formation_id
+                if (formation_id is None or item.id_formation == formation_id)
+                and (statut is None or item.statut == statut)
             ),
             key=lambda item: item.id_preinscription,
             reverse=True,
         )
+
+    async def update_preinscription(
+        self, preinscription_id: int, preinscription_in: PreinscriptionUpdate
+    ) -> PreinscriptionAdminRead | None:
+        existing = self._preinscriptions.get(preinscription_id)
+        if existing is None:
+            return None
+        updated = PreinscriptionAdminRead.model_validate(
+            {
+                **existing.model_dump(),
+                **preinscription_in.model_dump(exclude_unset=True),
+                "updated_at": datetime.now(UTC),
+            }
+        )
+        self._preinscriptions[preinscription_id] = updated
+        return updated
 
 
 _global_formation_repo = InMemoryFormationRepository()

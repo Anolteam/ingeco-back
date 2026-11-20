@@ -12,6 +12,12 @@ class CategorieFormation(StrEnum):
     REMISE_A_NIVEAU = "remise_a_niveau"
 
 
+class StatutPreinscription(StrEnum):
+    NOUVELLE = "nouvelle"
+    EN_COURS = "en_cours"
+    TRAITEE = "traitee"
+
+
 class FormationBase(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -86,4 +92,36 @@ class PreinscriptionRead(PreinscriptionCreate):
 
     id_preinscription: int
     id_formation: int
+    id_utilisateur: int
+    statut: StatutPreinscription = StatutPreinscription.NOUVELLE
     created_at: datetime
+    updated_at: datetime
+
+
+class PreinscriptionAdminRead(PreinscriptionRead):
+    note_interne: str | None = None
+
+
+class PreinscriptionUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    statut: StatutPreinscription | None = None
+    note_interne: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("statut", mode="before")
+    @classmethod
+    def reject_null_status(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Preinscription status cannot be null")
+        return value
+
+    @field_validator("note_interne")
+    @classmethod
+    def normalize_note(cls, value: str | None) -> str | None:
+        return value or None
+
+    @model_validator(mode="after")
+    def require_changes(self) -> "PreinscriptionUpdate":
+        if not self.model_fields_set:
+            raise ValueError("At least one preinscription field must be provided")
+        return self

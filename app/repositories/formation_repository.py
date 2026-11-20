@@ -4,8 +4,10 @@ from app.schemas.formation import (
     FormationCreate,
     FormationRead,
     FormationUpdate,
+    PreinscriptionAdminRead,
     PreinscriptionCreate,
-    PreinscriptionRead,
+    PreinscriptionUpdate,
+    StatutPreinscription,
 )
 
 
@@ -36,12 +38,20 @@ class IFormationRepository(ABC):
 
     @abstractmethod
     async def create_preinscription(
-        self, formation_id: int, preinscription_in: PreinscriptionCreate
-    ) -> PreinscriptionRead:
-        """Persist interest; reject missing formations and duplicate formation/email pairs."""
+        self, formation_id: int, preinscription_in: PreinscriptionCreate, user_id: int
+    ) -> PreinscriptionAdminRead:
+        """Persist interest; reject missing formations and duplicate formation/account pairs."""
 
     @abstractmethod
     async def list_preinscriptions(
-        self, formation_id: int | None = None
-    ) -> list[PreinscriptionRead]:
-        """Return all preinscriptions, optionally restricted to one formation."""
+        self,
+        formation_id: int | None = None,
+        statut: StatutPreinscription | None = None,
+    ) -> list[PreinscriptionAdminRead]:
+        """Return preinscriptions, optionally filtered by formation and status."""
+
+    @abstractmethod
+    async def update_preinscription(
+        self, preinscription_id: int, preinscription_in: PreinscriptionUpdate
+    ) -> PreinscriptionAdminRead | None:
+        """Update the follow-up fields, returning None when the request does not exist."""

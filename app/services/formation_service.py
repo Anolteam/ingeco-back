@@ -5,8 +5,11 @@ from app.schemas.formation import (
     FormationCreate,
     FormationRead,
     FormationUpdate,
+    PreinscriptionAdminRead,
     PreinscriptionCreate,
     PreinscriptionRead,
+    PreinscriptionUpdate,
+    StatutPreinscription,
 )
 from app.schemas.user import TypeProfil, UserRead
 
@@ -69,15 +72,40 @@ class FormationService:
             raise NotFoundException(f"Formation with ID '{formation_id}' not found.")
 
     async def create_preinscription(
-        self, formation_id: int, preinscription_in: PreinscriptionCreate
+        self,
+        formation_id: int,
+        preinscription_in: PreinscriptionCreate,
+        current_user: UserRead,
     ) -> PreinscriptionRead:
         await self.get_formation(formation_id)
-        return await self._repo.create_preinscription(formation_id, preinscription_in)
+        preinscription = await self._repo.create_preinscription(
+            formation_id, preinscription_in, user_id=current_user.id_utilisateur
+        )
+        return PreinscriptionRead.model_validate(
+            preinscription.model_dump(exclude={"note_interne"})
+        )
 
     async def list_preinscriptions(
-        self, current_user: UserRead, formation_id: int | None = None
-    ) -> list[PreinscriptionRead]:
+        self,
+        current_user: UserRead,
+        formation_id: int | None = None,
+        statut: StatutPreinscription | None = None,
+    ) -> list[PreinscriptionAdminRead]:
         self._ensure_admin(current_user)
         if formation_id is not None:
             await self.get_formation(formation_id)
-        return await self._repo.list_preinscriptions(formation_id)
+        return await self._repo.list_preinscriptions(formation_id, statut)
+
+    async def update_preinscription(
+        self,
+        preinscription_id: int,
+        preinscription_in: PreinscriptionUpdate,
+        current_user: UserRead,
+    ) -> PreinscriptionAdminRead:
+        self._ensure_admin(current_user)
+        preinscription = await self._repo.update_preinscription(
+            preinscription_id, preinscription_in
+        )
+        if preinscription is None:
+            raise NotFoundException(f"Preinscription with ID '{preinscription_id}' not found.")
+        return preinscription
