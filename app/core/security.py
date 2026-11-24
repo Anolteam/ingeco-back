@@ -13,6 +13,9 @@ from app.core.exceptions import UnauthorizedException
 _HASH_ALGORITHM = "pbkdf2_sha256"
 _PBKDF2_ITERATIONS = 600_000
 _SALT_BYTES = 16
+_ACCESS_PURPOSE = "access"  # noqa: S105
+_PASSWORD_RESET_PURPOSE = "password_reset"  # noqa: S105
+_PASSWORD_RESET_EXPIRE_MINUTES = 15
 
 
 def hash_password(password: str) -> str:
@@ -51,6 +54,11 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
     return hmac.compare_digest(computed_hash, expected_hash)
 
 
+def password_hash_fingerprint(password_hash: str) -> str:
+    """Return a short non-reversible fingerprint of the current password hash."""
+    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+
+
 def _b64url_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
@@ -60,12 +68,11 @@ def _b64url_decode(segment: str) -> bytes:
     return base64.urlsafe_b64decode((segment + padding).encode("ascii"))
 
 
-def create_access_token(
+def _create_jwt(
     subject: str | int,
     extra_claims: dict[str, Any] | None = None,
     expires_delta: timedelta | None = None,
 ) -> str:
-    """Create an HMAC-SHA256 signed JWT access token."""
     if settings.JWT_ALGORITHM != "HS256":
         raise ValueError(f"Unsupported JWT algorithm: {settings.JWT_ALGORITHM}")
 
@@ -100,9 +107,40 @@ def create_access_token(
     return f"{encoded_header}.{encoded_payload}.{_b64url_encode(signature)}"
 
 
-def decode_access_token(token: str) -> dict[str, Any]:
-    """Decode and validate an HMAC-SHA256 JWT access token."""
-    invalid_token_msg = "Invalid or expired authentication token"  # noqa: S105
+def create_access_token(
+    subject: str | int,
+    extra_claims: dict[str, Any] | None = None,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create an HMAC-SHA256 signed JWT access token."""
+    claims = {**(extra_claims or {}), "purpose": _ACCESS_PURPOSE}
+    return _create_jwt(subject=subject, extra_claims=claims, expires_delta=expires_delta)
+
+
+def create_password_reset_token(
+    user_id: int,
+    email: str,
+    password_hash: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create a short-lived HMAC-SHA256 JWT dedicated to one-time password reset."""
+    delta = (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(minutes=_PASSWORD_RESET_EXPIRE_MINUTES)
+    )
+    return _create_jwt(
+        subject=user_id,
+        extra_claims={
+            "email": email.strip().lower(),
+            "purpose": _PASSWORD_RESET_PURPOSE,
+            "pwd_fp": password_hash_fingerprint(password_hash),
+        },
+        expires_delta=delta,
+    )
+
+
+def _decode_jwt(token: str, invalid_token_msg: str) -> dict[str, Any]:
     if not token or not isinstance(token, str):
         raise UnauthorizedException(invalid_token_msg)
 
@@ -145,4 +183,31 @@ def decode_access_token(token: str) -> dict[str, Any]:
     if sub is None or not str(sub).strip():
         raise UnauthorizedException(invalid_token_msg)
 
+    return payload
+
+
+def decode_access_token(token: str) -> dict[str, Any]:
+    """Decode and validate an HMAC-SHA256 JWT access token."""
+    invalid_token_msg = "Invalid or expired authentication token"  # noqa: S105
+    payload = _decode_jwt(token, invalid_token_msg)
+    if payload.get("purpose") != _ACCESS_PURPOSE:
+        raise UnauthorizedException(invalid_token_msg)
+    return payload
+
+
+def decode_password_reset_token(token: str) -> dict[str, Any]:
+    """Decode and validate a password-reset JWT, rejecting access tokens."""
+    invalid_token_msg = "Invalid or expired password reset token"  # noqa: S105
+    payload = _decode_jwt(token, invalid_token_msg)
+    if payload.get("purpose") != _PASSWORD_RESET_PURPOSE:
+        raise UnauthorizedException(invalid_token_msg)
+    email = payload.get("email")
+    pwd_fp = payload.get("pwd_fp")
+    if (
+        not isinstance(email, str)
+        or not email.strip()
+        or not isinstance(pwd_fp, str)
+        or not pwd_fp.strip()
+    ):
+        raise UnauthorizedException(invalid_token_msg)
     return payload
