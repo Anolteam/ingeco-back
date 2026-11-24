@@ -5,12 +5,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import AsyncClient
 from pydantic import ValidationError
 
 from app.core.config import settings
 from app.core.exceptions import ForbiddenException, NotFoundException
-from app.main import create_app
+from app.core.security import hash_password
 from app.repositories.memory_offer_repository import (
     InMemoryOfferRepository,
     get_offer_repository,
@@ -21,11 +21,18 @@ from app.repositories.memory_user_repository import (
 )
 from app.repositories.mysql_offer_repository import MySQLOfferRepository
 from app.repositories.mysql_user_repository import MySQLUserRepository
+from app.repositories.user_repository import IUserRepository
 from app.schemas.offer import OfferCreate, OfferUpdate, StatutOffre, TypeContrat
-from app.schemas.user import TypeProfil, UserRead
+from app.schemas.user import TypeProfil, UserRegister
 from app.services.offer_service import OfferService
-
-SAMPLE_PASSWORD = "StrongPassword123!"  # noqa: S105
+from tests.helpers import (
+    SAMPLE_PASSWORD,
+    StubConnection,
+    StubCursor,
+    login_and_get_data,
+    make_user,
+    overridden_client,
+)
 
 SAMPLE_OFFER_PAYLOAD = {
     "intitule_poste": "Développeur web junior",
@@ -60,28 +67,10 @@ async def offers_client(
     offer_repo: InMemoryOfferRepository,
     user_repo: InMemoryUserRepository,
 ) -> AsyncGenerator[AsyncClient, None]:
-    application = create_app()
-    application.dependency_overrides[get_offer_repository] = lambda: offer_repo
-    application.dependency_overrides[get_user_repository] = lambda: user_repo
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=application),
-            base_url="http://test",
-        ) as test_client:
-            yield test_client
-    finally:
-        application.dependency_overrides.clear()
-
-
-def _make_user(user_id: int, type_profil: TypeProfil) -> UserRead:
-    return UserRead(
-        id_utilisateur=user_id,
-        nom="Test",
-        prenom="User",
-        email=f"user{user_id}@example.com",
-        type_profil=type_profil,
-        date_creation=date(2026, 11, 16),
-    )
+    async with overridden_client(
+        {get_offer_repository: lambda: offer_repo, get_user_repository: lambda: user_repo}
+    ) as test_client:
+        yield test_client
 
 
 async def _register_and_login(
@@ -89,27 +78,36 @@ async def _register_and_login(
     email: str,
     type_profil: str,
     chauffeur_profile: dict | None = None,
+    user_repo: IUserRepository | None = None,
 ) -> tuple[str, dict]:
-    reg_payload: dict = {
-        "nom": "Dupont",
-        "prenom": "Claire",
-        "email": email,
-        "type_profil": type_profil,
-        "mot_de_passe": SAMPLE_PASSWORD,
-    }
-    if chauffeur_profile is not None:
-        reg_payload["chauffeur_profile"] = chauffeur_profile
+    if type_profil == TypeProfil.ADMIN.value:
+        repo = user_repo or get_user_repository()
+        admin_reg = UserRegister.model_construct(
+            nom="Dupont",
+            prenom="Claire",
+            email=email.strip().lower(),
+            type_profil=TypeProfil.ADMIN,
+            mot_de_passe=SAMPLE_PASSWORD,
+            consentement_rgpd=True,
+        )
+        await repo.create(admin_reg, hash_password(SAMPLE_PASSWORD))
+    else:
+        reg_payload: dict = {
+            "nom": "Dupont",
+            "prenom": "Claire",
+            "email": email,
+            "type_profil": type_profil,
+            "mot_de_passe": SAMPLE_PASSWORD,
+            "consentement_rgpd": True,
+        }
+        if chauffeur_profile is not None:
+            reg_payload["chauffeur_profile"] = chauffeur_profile
 
-    reg_resp = await client.post("/api/v1/auth/register", json=reg_payload)
-    assert reg_resp.status_code == 201
+        reg_resp = await client.post("/api/v1/auth/register", json=reg_payload)
+        assert reg_resp.status_code == 201
 
-    login_resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": email, "mot_de_passe": SAMPLE_PASSWORD},
-    )
-    assert login_resp.status_code == 200
-    token_data = login_resp.json()["data"]
-    return token_data["access_token"], token_data["user"]
+    token_data = await login_and_get_data(client, email)
+    return str(token_data["access_token"]), token_data["user"]
 
 
 def test_offer_schemas_validation() -> None:
@@ -216,10 +214,10 @@ async def test_offer_service_rbac_and_filters(offer_repo: InMemoryOfferRepositor
     with pytest.raises(NotFoundException):
         await service.get_offer(9999)
 
-    partenaire_one = _make_user(10, TypeProfil.PARTENAIRE)
-    partenaire_two = _make_user(20, TypeProfil.PARTENAIRE)
-    usager = _make_user(30, TypeProfil.USAGER)
-    admin = _make_user(40, TypeProfil.ADMIN)
+    partenaire_one = make_user(10, TypeProfil.PARTENAIRE)
+    partenaire_two = make_user(20, TypeProfil.PARTENAIRE)
+    usager = make_user(30, TypeProfil.USAGER)
+    admin = make_user(40, TypeProfil.ADMIN)
 
     payload = OfferCreate(
         intitule_poste="Animateur numérique",
@@ -290,7 +288,10 @@ async def test_api_offers_public_read_and_filters(offers_client: AsyncClient) ->
 
 
 @pytest.mark.asyncio
-async def test_api_offers_create_permissions(offers_client: AsyncClient) -> None:
+async def test_api_offers_create_permissions(
+    offers_client: AsyncClient,
+    user_repo: InMemoryUserRepository,
+) -> None:
     partenaire_token, partenaire_user = await _register_and_login(
         offers_client, "partner1@ingeco.fr", "partenaire"
     )
@@ -301,7 +302,9 @@ async def test_api_offers_create_permissions(offers_client: AsyncClient) -> None
         "chauffeur",
         {"num_permis": "B-93-001"},
     )
-    admin_token, admin_user = await _register_and_login(offers_client, "admin@ingeco.fr", "admin")
+    admin_token, admin_user = await _register_and_login(
+        offers_client, "admin@ingeco.fr", "admin", user_repo=user_repo
+    )
 
     # Unauthenticated creation -> 401
     unauth_create = await offers_client.post("/api/v1/offers", json=SAMPLE_OFFER_PAYLOAD)
@@ -346,7 +349,10 @@ async def test_api_offers_create_permissions(offers_client: AsyncClient) -> None
 
 
 @pytest.mark.asyncio
-async def test_api_offers_update_and_delete_permissions(offers_client: AsyncClient) -> None:
+async def test_api_offers_update_and_delete_permissions(
+    offers_client: AsyncClient,
+    user_repo: InMemoryUserRepository,
+) -> None:
     partenaire1_token, _ = await _register_and_login(
         offers_client, "creator1@ingeco.fr", "partenaire"
     )
@@ -354,7 +360,9 @@ async def test_api_offers_update_and_delete_permissions(offers_client: AsyncClie
         offers_client, "creator2@ingeco.fr", "partenaire"
     )
     usager_token, _ = await _register_and_login(offers_client, "viewer@ingeco.fr", "usager")
-    admin_token, _ = await _register_and_login(offers_client, "superadmin@ingeco.fr", "admin")
+    admin_token, _ = await _register_and_login(
+        offers_client, "superadmin@ingeco.fr", "admin", user_repo=user_repo
+    )
 
     create_resp = await offers_client.post(
         "/api/v1/offers",
@@ -413,11 +421,12 @@ async def test_api_offers_update_and_delete_permissions(offers_client: AsyncClie
     assert admin_patch.status_code == 200
     assert admin_patch.json()["data"]["statut"] == "closed"
 
-    admin_del = await offers_client.delete(
-        f"/api/v1/offers/{offer_id}",
-        headers={"Authorization": f"Bearer {admin_token}"},
-    )
-    assert admin_del.status_code == 200
+    assert (
+        await offers_client.delete(
+            f"/api/v1/offers/{offer_id}",
+            headers={"Authorization": f"Bearer {admin_token}"},
+        )
+    ).status_code == 200
     assert (await offers_client.get(f"/api/v1/offers/{offer_id}")).status_code == 404
 
     # Creator can delete their own offer -> 200
@@ -435,58 +444,6 @@ async def test_api_offers_update_and_delete_permissions(offers_client: AsyncClie
     )
     assert creator_del.status_code == 200
     assert (await offers_client.get(f"/api/v1/offers/{p2_offer_id}")).status_code == 404
-
-
-class _StubCursor:
-    def __init__(
-        self,
-        rows: list[Any] | None = None,
-        one_row: Any = None,
-        lastrowid: int = 1,
-        rowcount: int = 1,
-        error: Exception | None = None,
-    ) -> None:
-        self.queries: list[tuple[str, tuple[Any, ...]]] = []
-        self._rows = rows or []
-        self._one_row = one_row
-        self.lastrowid = lastrowid
-        self.rowcount = rowcount
-        self._error = error
-        self.closed = False
-
-    def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
-        self.queries.append((sql, params))
-        if self._error is not None:
-            raise self._error
-
-    def fetchall(self) -> list[Any]:
-        return self._rows
-
-    def fetchone(self) -> Any:
-        return self._one_row
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class _StubConnection:
-    def __init__(self, cursor: _StubCursor) -> None:
-        self._stub_cursor = cursor
-        self.commits = 0
-        self.rollbacks = 0
-        self.closed = False
-
-    def cursor(self) -> _StubCursor:
-        return self._stub_cursor
-
-    def commit(self) -> None:
-        self.commits += 1
-
-    def rollback(self) -> None:
-        self.rollbacks += 1
-
-    def close(self) -> None:
-        self.closed = True
 
 
 @pytest.mark.asyncio
@@ -564,8 +521,8 @@ async def test_mysql_offer_repository_reads() -> None:
         "Fibre 93",
         "jobs@fibre93.fr",
     )
-    list_cursor = _StubCursor(rows=[sample_tuple])
-    list_conn = _StubConnection(list_cursor)
+    list_cursor = StubCursor(rows=[sample_tuple])
+    list_conn = StubConnection(list_cursor)
     listed = await MySQLOfferRepository(lambda: list_conn).list_all()
     assert len(listed) == 1
     assert listed[0].id_offre == 10
@@ -586,13 +543,13 @@ async def test_mysql_offer_repository_reads() -> None:
         "contact_recruteur": None,
     }
     found = await MySQLOfferRepository(
-        lambda: _StubConnection(_StubCursor(one_row=dict_row))
+        lambda: StubConnection(StubCursor(one_row=dict_row))
     ).get_by_id(11)
     assert found is not None
     assert found.id_offre == 11
     assert found.date_fermeture_candidature == date(2026, 12, 31)
 
-    empty_repo = MySQLOfferRepository(lambda: _StubConnection(_StubCursor(one_row=None)))
+    empty_repo = MySQLOfferRepository(lambda: StubConnection(StubCursor(one_row=None)))
     assert await empty_repo.get_by_id(404) is None
     assert await empty_repo.update(404, OfferUpdate(intitule_poste="None")) is None
 
@@ -600,7 +557,7 @@ async def test_mysql_offer_repository_reads() -> None:
 @pytest.mark.asyncio
 async def test_mysql_offer_repository_writes_and_errors() -> None:
     meta: dict[int, dict[str, Any]] = {}
-    create_conn = _StubConnection(_StubCursor(lastrowid=55))
+    create_conn = StubConnection(StubCursor(lastrowid=55))
     created = await MySQLOfferRepository(lambda: create_conn, meta_store=meta).create(
         OfferCreate(
             intitule_poste="Médiateur",
@@ -629,7 +586,7 @@ async def test_mysql_offer_repository_writes_and_errors() -> None:
         "nom_entreprise": "Ingeco Tech",
         "contact_recruteur": None,
     }
-    update_conn = _StubConnection(_StubCursor(one_row=dict_row))
+    update_conn = StubConnection(StubCursor(one_row=dict_row))
     updated = await MySQLOfferRepository(lambda: update_conn, meta_store=meta).update(
         11,
         OfferUpdate(intitule_poste="Développeur Senior", statut=StatutOffre.CLOSED),
@@ -639,11 +596,11 @@ async def test_mysql_offer_repository_writes_and_errors() -> None:
     assert updated.statut == StatutOffre.CLOSED
     assert update_conn.commits == 1
 
-    del_conn = _StubConnection(_StubCursor(rowcount=1))
+    del_conn = StubConnection(StubCursor(rowcount=1))
     assert await MySQLOfferRepository(lambda: del_conn, meta_store=meta).delete(55) is True
     assert del_conn.commits == 1
 
-    err_conn = _StubConnection(_StubCursor(error=RuntimeError("MySQL unavailable")))
+    err_conn = StubConnection(StubCursor(error=RuntimeError("MySQL unavailable")))
     with pytest.raises(RuntimeError, match="MySQL unavailable"):
         await MySQLOfferRepository(lambda: err_conn).create(
             OfferCreate(
@@ -657,17 +614,17 @@ async def test_mysql_offer_repository_writes_and_errors() -> None:
     assert err_conn.rollbacks == 1
     assert err_conn.closed is True
 
-    upd_err_conn = _StubConnection(_StubCursor(one_row=dict_row))
+    upd_err_conn = StubConnection(StubCursor(one_row=dict_row))
 
-    def _upd_conn_factory() -> _StubConnection:
+    def _upd_conn_factory() -> StubConnection:
         if upd_err_conn.commits == 0 and not upd_err_conn.closed:
             return upd_err_conn
-        return _StubConnection(_StubCursor(error=RuntimeError("Update failed")))
+        return StubConnection(StubCursor(error=RuntimeError("Update failed")))
 
     with pytest.raises(RuntimeError, match="Update failed"):
         await MySQLOfferRepository(_upd_conn_factory).update(11, OfferUpdate(intitule_poste="Fail"))
 
-    del_err_conn = _StubConnection(_StubCursor(error=RuntimeError("Delete failed")))
+    del_err_conn = StubConnection(StubCursor(error=RuntimeError("Delete failed")))
     with pytest.raises(RuntimeError, match="Delete failed"):
         await MySQLOfferRepository(lambda: del_err_conn).delete(11)
     assert del_err_conn.rollbacks == 1
