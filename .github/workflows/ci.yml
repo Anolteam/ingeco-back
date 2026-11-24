@@ -81,24 +81,52 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      # Use the same branch name on the front repo when it exists, otherwise `dev`.
+      # Resolve front ref: exact branch match, tag match (e.g. ING-25), or fallback to `dev`.
       - name: Resolve front repository ref
         id: front-ref
         env:
           FRONT_REPO_TOKEN: ${{ secrets.FRONT_REPO_TOKEN }}
         run: |
           BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-            -H "Authorization: Bearer ${FRONT_REPO_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${FRONT_REPO}/branches/${BRANCH}")
-          if [ "$HTTP_STATUS" -eq 200 ]; then
-            REF="$BRANCH"
-          else
+          URL="https://x-access-token:${FRONT_REPO_TOKEN}@github.com/${FRONT_REPO}.git"
+
+          echo "Resolving front ref for branch: $BRANCH"
+          REMOTE_BRANCHES=$(git ls-remote --heads "$URL" 2>/dev/null | awk '{print $2}' | sed 's|^refs/heads/||')
+
+          REF=""
+          if [ -n "$REMOTE_BRANCHES" ]; then
+            if echo "$REMOTE_BRANCHES" | grep -Fxq "$BRANCH"; then
+              REF="$BRANCH"
+              echo "Matched exact branch: $REF"
+            else
+              TAG=$(echo "$BRANCH" | grep -oEi '[a-zA-Z]+-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]')
+              if [ -n "$TAG" ]; then
+                echo "Extracted ticket tag: $TAG"
+                EXACT_TAG_MATCH=$(echo "$REMOTE_BRANCHES" | grep -Fix "$TAG" | head -n 1 || true)
+                PREFIX_TAG_MATCH=$(echo "$REMOTE_BRANCHES" | grep -Ei "^${TAG}(/|-|_)" | head -n 1 || true)
+                CONTAINS_TAG_MATCH=$(echo "$REMOTE_BRANCHES" | grep -Fi "$TAG" | head -n 1 || true)
+
+                if [ -n "$EXACT_TAG_MATCH" ]; then
+                  REF="$EXACT_TAG_MATCH"
+                  echo "Matched remote branch by exact tag: $REF"
+                elif [ -n "$PREFIX_TAG_MATCH" ]; then
+                  REF="$PREFIX_TAG_MATCH"
+                  echo "Matched remote branch by prefix tag: $REF"
+                elif [ -n "$CONTAINS_TAG_MATCH" ]; then
+                  REF="$CONTAINS_TAG_MATCH"
+                  echo "Matched remote branch containing tag: $REF"
+                fi
+              fi
+            fi
+          fi
+
+          if [ -z "$REF" ]; then
+            echo "No matching remote branch found; falling back to dev"
             REF="dev"
           fi
+
           echo "ref=$REF" >> "$GITHUB_OUTPUT"
-          echo "Branch '$BRANCH' (API status: $HTTP_STATUS) -> front ref: $REF"
+          echo "Selected front ref: $REF"
 
       - name: Checkout front repository
         uses: actions/checkout@v4
