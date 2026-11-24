@@ -67,7 +67,9 @@ class InMemoryFormationRepository(IFormationRepository):
         if formation_id not in self._formations:
             raise NotFoundException(f"Formation with ID '{formation_id}' not found.")
         if any(
-            item.id_formation == formation_id and item.id_utilisateur == user_id
+            item.id_formation == formation_id
+            and item.id_utilisateur == user_id
+            and item.statut != StatutPreinscription.RETIREE
             for item in self._preinscriptions.values()
         ):
             raise ConflictException(
@@ -85,6 +87,33 @@ class InMemoryFormationRepository(IFormationRepository):
         self._preinscriptions[preinscription.id_preinscription] = preinscription
         self._next_preinscription_id += 1
         return preinscription
+
+    async def get_user_preinscription(
+        self, formation_id: int, user_id: int
+    ) -> PreinscriptionAdminRead | None:
+        return max(
+            (
+                item
+                for item in self._preinscriptions.values()
+                if item.id_formation == formation_id and item.id_utilisateur == user_id
+            ),
+            key=lambda item: item.id_preinscription,
+            default=None,
+        )
+
+    async def withdraw_preinscription(
+        self, formation_id: int, user_id: int
+    ) -> PreinscriptionAdminRead | None:
+        existing = await self.get_user_preinscription(formation_id, user_id)
+        if existing is None or existing.statut == StatutPreinscription.RETIREE:
+            return existing
+        if existing.statut not in (StatutPreinscription.NOUVELLE, StatutPreinscription.EN_COURS):
+            raise ConflictException("Only a new or in-progress preinscription can be withdrawn")
+        withdrawn = existing.model_copy(
+            update={"statut": StatutPreinscription.RETIREE, "updated_at": datetime.now(UTC)}
+        )
+        self._preinscriptions[existing.id_preinscription] = withdrawn
+        return withdrawn
 
     async def list_preinscriptions(
         self,
@@ -108,6 +137,11 @@ class InMemoryFormationRepository(IFormationRepository):
         existing = self._preinscriptions.get(preinscription_id)
         if existing is None:
             return None
+        if (
+            existing.statut == StatutPreinscription.RETIREE
+            and "statut" in preinscription_in.model_fields_set
+        ):
+            raise ConflictException("The status of a withdrawn preinscription cannot be changed")
         updated = PreinscriptionAdminRead.model_validate(
             {
                 **existing.model_dump(),

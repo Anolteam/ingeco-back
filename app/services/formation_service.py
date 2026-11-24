@@ -96,6 +96,32 @@ class FormationService:
             await self.get_formation(formation_id)
         return await self._repo.list_preinscriptions(formation_id, statut)
 
+    async def get_my_preinscription(
+        self, formation_id: int, current_user: UserRead
+    ) -> PreinscriptionRead | None:
+        await self.get_formation(formation_id)
+        preinscription = await self._repo.get_user_preinscription(
+            formation_id, current_user.id_utilisateur
+        )
+        if preinscription is None:
+            return None
+        return PreinscriptionRead.model_validate(
+            preinscription.model_dump(exclude={"note_interne"})
+        )
+
+    async def withdraw_preinscription(
+        self, formation_id: int, current_user: UserRead
+    ) -> PreinscriptionRead:
+        await self.get_formation(formation_id)
+        preinscription = await self._repo.withdraw_preinscription(
+            formation_id, current_user.id_utilisateur
+        )
+        if preinscription is None:
+            raise NotFoundException("No preinscription found for this account and formation")
+        return PreinscriptionRead.model_validate(
+            preinscription.model_dump(exclude={"note_interne"})
+        )
+
     async def update_preinscription(
         self,
         preinscription_id: int,

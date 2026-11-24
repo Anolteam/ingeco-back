@@ -123,3 +123,25 @@ async def create_preinscription(
         formation_id, preinscription_in, current_user
     )
     return APIResponse(data=preinscription, message="Preinscription received successfully")
+
+
+@router.get("/{formation_id}/ma-preinscription", response_model=APIResponse[PreinscriptionRead])
+async def get_my_preinscription(
+    formation_id: FormationId,
+    current_user: UserRead = Depends(get_current_user),
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[PreinscriptionRead]:
+    """Retrieve the account's request for the selected formation, or null when absent."""
+    preinscription = await service.get_my_preinscription(formation_id, current_user)
+    return APIResponse(data=preinscription, message="Your preinscription retrieved successfully")
+
+
+@router.delete("/{formation_id}/ma-preinscription", response_model=APIResponse[PreinscriptionRead])
+async def withdraw_preinscription(
+    formation_id: FormationId,
+    current_user: UserRead = Depends(get_current_user),
+    service: FormationService = Depends(get_formation_service),
+) -> APIResponse[PreinscriptionRead]:
+    """Withdraw the authenticated account's pending request, preserving its history."""
+    preinscription = await service.withdraw_preinscription(formation_id, current_user)
+    return APIResponse(data=preinscription, message="Preinscription withdrawn successfully")

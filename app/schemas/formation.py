@@ -16,6 +16,8 @@ class StatutPreinscription(StrEnum):
     NOUVELLE = "nouvelle"
     EN_COURS = "en_cours"
     TRAITEE = "traitee"
+    REFUSEE = "refusee"
+    RETIREE = "retiree"
 
 
 class FormationBase(BaseModel):
@@ -113,6 +115,8 @@ class PreinscriptionUpdate(BaseModel):
     def reject_null_status(cls, value: object) -> object:
         if value is None:
             raise ValueError("Preinscription status cannot be null")
+        if value == StatutPreinscription.RETIREE:
+            raise ValueError("Only the applicant can withdraw a preinscription")
         return value
 
     @field_validator("note_interne")

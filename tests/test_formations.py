@@ -162,7 +162,7 @@ async def test_non_admin_cannot_manage_catalogue_or_read_requests(
     assert "data" not in response.json()
     assert (
         await formation_client.patch(
-            f"{BASE_URL}/preinscriptions/1", json={"statut": "traitee"}, headers=headers
+            f"{BASE_URL}/preinscriptions/1", json={"statut": "refusee"}, headers=headers
         )
     ).status_code == 403
 
@@ -192,6 +192,12 @@ async def test_management_requires_authentication(
             f"{BASE_URL}/preinscriptions/1", json={"statut": "en_cours"}, headers=headers
         )
     ).status_code == 401
+    for method in ("GET", "DELETE"):
+        assert (
+            await formation_client.request(
+                method, f"{BASE_URL}/1/ma-preinscription", headers=headers
+            )
+        ).status_code == 401
 
 
 async def test_authenticated_preinscription_and_admin_consultation(
@@ -450,6 +456,7 @@ async def test_admin_follows_up_requests_and_can_clear_internal_notes(
         {},
         {"statut": None},
         {"statut": "admis"},
+        {"statut": "retiree"},
         {"note_interne": "x" * 2001},
         {"id_utilisateur": 5},
         {"id_formation": 2},
@@ -498,6 +505,198 @@ async def test_admin_follow_up_rejects_missing_requests_and_invalid_filters(
             f"{BASE_URL}/preinscriptions", params={"statut": "inconnu"}, headers=headers
         )
     ).status_code == 422
+
+
+async def test_formation_request_is_scoped_to_the_connected_account(
+    formation_client: AsyncClient,
+) -> None:
+    await formation_client.post(BASE_URL, json=FORMATION_PAYLOAD, headers=auth_headers())
+    empty = await formation_client.get(
+        f"{BASE_URL}/1/ma-preinscription", headers=auth_headers(TypeProfil.USAGER)
+    )
+    assert empty.status_code == 200
+    assert empty.json()["data"] is None
+    for user_id in (1, 5):
+        created = await formation_client.post(
+            f"{BASE_URL}/1/preinscriptions",
+            json=PREINSCRIPTION_PAYLOAD,
+            headers=auth_headers(user_id=user_id),
+        )
+        assert created.status_code == 201
+    await formation_client.patch(
+        f"{BASE_URL}/preinscriptions/1",
+        json={"note_interne": "Ne doit pas être exposé au demandeur"},
+        headers=auth_headers(),
+    )
+    for user_id, request_id in ((1, 1), (5, 2)):
+        response = await formation_client.get(
+            f"{BASE_URL}/1/ma-preinscription",
+            params={"id_utilisateur": 5, "user_id": 5},
+            headers=auth_headers(user_id=user_id),
+        )
+        assert response.status_code == 200
+        assert response.json()["data"]["id_preinscription"] == request_id
+        assert response.json()["data"]["id_utilisateur"] == user_id
+        assert "note_interne" not in response.text
+        assert "Ne doit pas" not in response.text
+    assert (
+        await formation_client.get(f"{BASE_URL}/1/ma-preinscription", headers=auth_headers())
+    ).json()["data"] is None
+
+
+@pytest.mark.parametrize("initial_status", ["nouvelle", "en_cours"])
+async def test_owner_can_withdraw_and_resubmit_without_erasing_history(
+    formation_client: AsyncClient, initial_status: str
+) -> None:
+    headers = auth_headers(TypeProfil.USAGER)
+    await formation_client.post(BASE_URL, json=FORMATION_PAYLOAD, headers=auth_headers())
+    original = (
+        await formation_client.post(
+            f"{BASE_URL}/1/preinscriptions", json=PREINSCRIPTION_PAYLOAD, headers=headers
+        )
+    ).json()["data"]
+    await formation_client.patch(
+        f"{BASE_URL}/preinscriptions/1",
+        json={"statut": initial_status, "note_interne": "Note à conserver"},
+        headers=auth_headers(),
+    )
+    response = await formation_client.delete(f"{BASE_URL}/1/ma-preinscription", headers=headers)
+    assert response.status_code == 200
+    withdrawn = response.json()["data"]
+    assert withdrawn["statut"] == "retiree"
+    assert withdrawn["id_preinscription"] == original["id_preinscription"]
+    assert withdrawn["created_at"] == original["created_at"]
+    assert withdrawn["updated_at"] >= original["updated_at"]
+    assert "note_interne" not in withdrawn
+    assert (await formation_client.get(f"{BASE_URL}/1/ma-preinscription", headers=headers)).json()[
+        "data"
+    ] == withdrawn
+    assert (
+        await formation_client.delete(f"{BASE_URL}/1/ma-preinscription", headers=headers)
+    ).json()["data"] == withdrawn
+    history = await formation_client.get(
+        f"{BASE_URL}/preinscriptions", params={"statut": "retiree"}, headers=auth_headers()
+    )
+    assert history.json()["data"] == [{**withdrawn, "note_interne": "Note à conserver"}]
+
+    new_request = await formation_client.post(
+        f"{BASE_URL}/1/preinscriptions", json=PREINSCRIPTION_PAYLOAD, headers=headers
+    )
+    assert new_request.status_code == 201
+    assert new_request.json()["data"]["id_preinscription"] > withdrawn["id_preinscription"]
+    assert new_request.json()["data"]["statut"] == "nouvelle"
+    assert (await formation_client.get(f"{BASE_URL}/1/ma-preinscription", headers=headers)).json()[
+        "data"
+    ] == new_request.json()["data"]
+    assert (
+        await formation_client.post(
+            f"{BASE_URL}/1/preinscriptions", json=PREINSCRIPTION_PAYLOAD, headers=headers
+        )
+    ).status_code == 409
+    # An administrator must not reactivate the archived request alongside the new one.
+    assert (
+        await formation_client.patch(
+            f"{BASE_URL}/preinscriptions/1", json={"statut": "en_cours"}, headers=auth_headers()
+        )
+    ).status_code == 409
+    assert (
+        await formation_client.patch(
+            f"{BASE_URL}/preinscriptions/1",
+            json={"note_interne": "Historique"},
+            headers=auth_headers(),
+        )
+    ).status_code == 200
+    assert (
+        len(
+            (
+                await formation_client.get(f"{BASE_URL}/preinscriptions", headers=auth_headers())
+            ).json()["data"]
+        )
+        == 2
+    )
+
+
+async def test_admin_can_refuse_without_note_and_filter_refused_requests(
+    formation_client: AsyncClient,
+) -> None:
+    user_headers = auth_headers(TypeProfil.USAGER)
+    await formation_client.post(BASE_URL, json=FORMATION_PAYLOAD, headers=auth_headers())
+    await formation_client.post(
+        f"{BASE_URL}/1/preinscriptions", json=PREINSCRIPTION_PAYLOAD, headers=user_headers
+    )
+    response = await formation_client.patch(
+        f"{BASE_URL}/preinscriptions/1", json={"statut": "refusee"}, headers=auth_headers()
+    )
+    assert response.status_code == 200
+    refused = response.json()["data"]
+    assert refused["statut"] == "refusee"
+    assert refused["note_interne"] is None
+    filtered = await formation_client.get(
+        f"{BASE_URL}/preinscriptions", params={"statut": "refusee"}, headers=auth_headers()
+    )
+    assert filtered.json()["data"] == [refused]
+    mine = await formation_client.get(f"{BASE_URL}/1/ma-preinscription", headers=user_headers)
+    assert mine.json()["data"]["statut"] == "refusee"
+    assert "note_interne" not in mine.json()["data"]
+    assert (
+        await formation_client.post(
+            f"{BASE_URL}/1/preinscriptions",
+            json={**PREINSCRIPTION_PAYLOAD, "email": "autre@example.com"},
+            headers=user_headers,
+        )
+    ).status_code == 409
+
+
+@pytest.mark.parametrize("statut", ["traitee", "refusee"])
+async def test_completed_requests_cannot_be_withdrawn_to_bypass_a_decision(
+    formation_client: AsyncClient, statut: str
+) -> None:
+    headers = auth_headers(TypeProfil.USAGER)
+    await formation_client.post(BASE_URL, json=FORMATION_PAYLOAD, headers=auth_headers())
+    await formation_client.post(
+        f"{BASE_URL}/1/preinscriptions", json=PREINSCRIPTION_PAYLOAD, headers=headers
+    )
+    updated = await formation_client.patch(
+        f"{BASE_URL}/preinscriptions/1", json={"statut": statut}, headers=auth_headers()
+    )
+    assert updated.status_code == 200
+    response = await formation_client.delete(f"{BASE_URL}/1/ma-preinscription", headers=headers)
+    assert response.status_code == 409
+    assert (await formation_client.get(f"{BASE_URL}/1/ma-preinscription", headers=headers)).json()[
+        "data"
+    ]["statut"] == statut
+
+
+@pytest.mark.parametrize("other_user_id", [4, 5])
+async def test_cannot_withdraw_someone_elses_request_or_a_missing_formation(
+    formation_client: AsyncClient, other_user_id: int
+) -> None:
+    await formation_client.post(BASE_URL, json=FORMATION_PAYLOAD, headers=auth_headers())
+    created = await formation_client.post(
+        f"{BASE_URL}/1/preinscriptions",
+        json=PREINSCRIPTION_PAYLOAD,
+        headers=auth_headers(TypeProfil.USAGER),
+    )
+    headers = auth_headers(user_id=other_user_id)
+    response = await formation_client.delete(
+        f"{BASE_URL}/1/ma-preinscription", params={"id_utilisateur": 1}, headers=headers
+    )
+    assert response.status_code == 404
+    own = await formation_client.get(
+        f"{BASE_URL}/1/ma-preinscription", headers=auth_headers(TypeProfil.USAGER)
+    )
+    assert own.json()["data"] == created.json()["data"]
+    for method in ("GET", "DELETE"):
+        assert (
+            await formation_client.request(
+                method, f"{BASE_URL}/999/ma-preinscription", headers=headers
+            )
+        ).status_code == 404
+        assert (
+            await formation_client.request(
+                method, f"{BASE_URL}/0/ma-preinscription", headers=headers
+            )
+        ).status_code == 422
 
 
 async def test_repository_rejects_orphan_requests_and_keeps_ids_unique(

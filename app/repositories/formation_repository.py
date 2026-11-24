@@ -40,7 +40,19 @@ class IFormationRepository(ABC):
     async def create_preinscription(
         self, formation_id: int, preinscription_in: PreinscriptionCreate, user_id: int
     ) -> PreinscriptionAdminRead:
-        """Persist interest; reject missing formations and duplicate formation/account pairs."""
+        """Persist interest; only previously withdrawn requests allow a new submission."""
+
+    @abstractmethod
+    async def get_user_preinscription(
+        self, formation_id: int, user_id: int
+    ) -> PreinscriptionAdminRead | None:
+        """Return the account's latest request for a formation, or None."""
+
+    @abstractmethod
+    async def withdraw_preinscription(
+        self, formation_id: int, user_id: int
+    ) -> PreinscriptionAdminRead | None:
+        """Withdraw the account's latest pending request, keeping its history."""
 
     @abstractmethod
     async def list_preinscriptions(
