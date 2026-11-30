@@ -2,10 +2,16 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.exceptions import UnauthorizedException
+from app.repositories.actualite_repository import IActualiteRepository
 from app.repositories.demarche_repository import IDemarcheRepository
+from app.repositories.evenement_repository import IEvenementRepository
 from app.repositories.favori_repository import IFavoriRepository
+from app.repositories.inscription_repository import IInscriptionRepository
+from app.repositories.memory_actualite_repository import get_actualite_repository
 from app.repositories.memory_demarche_repository import get_demarche_repository
+from app.repositories.memory_evenement_repository import get_evenement_repository
 from app.repositories.memory_favori_repository import get_favori_repository
+from app.repositories.memory_inscription_repository import get_inscription_repository
 from app.repositories.memory_offer_repository import get_offer_repository
 from app.repositories.memory_project_repository import get_project_repository
 from app.repositories.memory_user_repository import get_user_repository
@@ -13,8 +19,10 @@ from app.repositories.offer_repository import IOfferRepository
 from app.repositories.project_repository import IProjectRepository
 from app.repositories.user_repository import IUserRepository
 from app.schemas.user import UserRead
+from app.services.actualite_service import ActualiteService
 from app.services.auth_service import AuthService
 from app.services.demarche_service import DemarcheService
+from app.services.evenement_service import EvenementService
 from app.services.favori_service import FavoriService
 from app.services.offer_service import OfferService
 from app.services.project_service import ProjectService
@@ -44,6 +52,24 @@ def get_demarche_service(
     repo: IDemarcheRepository = Depends(get_demarche_repository),
 ) -> DemarcheService:
     return DemarcheService(repository=repo)
+
+
+def get_evenement_service(
+    repo: IEvenementRepository = Depends(get_evenement_repository),
+    inscription_repo: IInscriptionRepository = Depends(get_inscription_repository),
+    demarche_repo: IDemarcheRepository = Depends(get_demarche_repository),
+) -> EvenementService:
+    return EvenementService(
+        repository=repo,
+        inscription_repository=inscription_repo,
+        demarche_repository=demarche_repo,
+    )
+
+
+def get_actualite_service(
+    repo: IActualiteRepository = Depends(get_actualite_repository),
+) -> ActualiteService:
+    return ActualiteService(repository=repo)
 
 
 def get_auth_service(
