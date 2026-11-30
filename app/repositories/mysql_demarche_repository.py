@@ -1,9 +1,8 @@
-from collections.abc import Callable
-from contextlib import closing
 from datetime import UTC, date, datetime
 from typing import Any
 
 from app.repositories.demarche_repository import IDemarcheRepository, build_demarche_read
+from app.repositories.mysql_base import MySQLRepositoryBase
 from app.schemas.demarche import DemarcheCreate, DemarcheRead, StatutDemarche, TypeDemarche
 
 _DEMARCHE_COLUMNS = (
@@ -46,29 +45,8 @@ def _row_to_demarche(row: Any) -> DemarcheRead:
     )
 
 
-class MySQLDemarcheRepository(IDemarcheRepository):
+class MySQLDemarcheRepository(MySQLRepositoryBase, IDemarcheRepository):
     """MySQL adapter for IDemarcheRepository aligned with HISTORIQUE_DEMARCHE."""
-
-    def __init__(self, connection_factory: Callable[[], Any]) -> None:
-        self._connection_factory = connection_factory
-
-    def _run_read(self, query: str, params: tuple[Any, ...], *, many: bool) -> Any:
-        with closing(self._connection_factory()) as conn, closing(conn.cursor()) as cursor:
-            cursor.execute(query, params)
-            return cursor.fetchall() if many else cursor.fetchone()
-
-    def _run_write(self, action: Callable[[Any], Any]) -> Any:
-        conn = self._connection_factory()
-        try:
-            with closing(conn.cursor()) as cursor:
-                result = action(cursor)
-            conn.commit()
-            return result
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
 
     async def list_by_user(
         self,

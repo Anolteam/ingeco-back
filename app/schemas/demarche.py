@@ -10,6 +10,7 @@ class TypeDemarche(StrEnum):
     DEMANDE_DEPANNAGE = "demande_depannage"
     RESERVATION_ESPACE = "reservation_espace"
     ORIENTATION_PROJET = "orientation_projet"
+    INSCRIPTION_EVENEMENT = "inscription_evenement"
 
 
 class StatutDemarche(StrEnum):
