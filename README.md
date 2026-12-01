@@ -80,3 +80,22 @@ Le job integration de la CI (après tests et lint) clone le repo front (Anolteam
 | Secret | Contenu |
 |---|---|
 | `FRONT_REPO_TOKEN` | PAT fine-grained avec accès **Contents : Read** sur `Anolteam/ingeco-front` |
+
+## Espace 8 — Agenda et Actualités
+
+| Méthode | Route | Accès | Rôle |
+| --- | --- | --- | --- |
+| GET | `/api/v1/evenements` | public | Liste triée par date. Filtres : `type_evenement` (emploi, formation, culture, jeunesse, entrepreneuriat, numerique), `format_evenement`, `public_cible`, `date_min`, `date_max` (jours inclus), `search`, `a_venir` |
+| GET | `/api/v1/evenements/{id}` | public | Détail (avec `nb_inscrits`, `places_restantes`, `complet`) |
+| POST / PATCH / DELETE | `/api/v1/evenements[/{id}]` | partenaire, admin (modif. : admin ou créateur) | Gestion des événements (back-office) |
+| POST | `/api/v1/evenements/{id}/inscription` | connecté | Inscription en un clic (refus si complet, déjà inscrit ou déjà commencé). Ajoute une démarche `inscription_evenement` dans l'historique (Espace 1) |
+| DELETE | `/api/v1/evenements/{id}/inscription` | connecté | Annulation de l'inscription |
+| GET | `/api/v1/evenements/inscriptions` | connecté | Mes inscriptions |
+| GET | `/api/v1/actualites` | public | Actualités récentes d'abord. Filtres : `categorie` (article, alerte_recrutement, nouveaute_partenaire), `search` |
+| GET | `/api/v1/actualites/{id}` | public | Détail |
+| POST / PATCH / DELETE | `/api/v1/actualites[/{id}]` | partenaire, admin (modif. : admin ou auteur) | Gestion des actualités (back-office) |
+
+Tables MySQL utilisées : `EVENEMENT_AGENDA`, `INSCRIPTION_EVENEMENT`, `ACTUALITE`. Les champs absents du schéma
+(`format_evenement`, `intervenants`, `informations_acces`, `source`, `created_by`) sont conservés en mémoire par
+l'adaptateur MySQL, comme pour les offres d'emploi. Les dates d'agenda sont des heures locales sans fuseau.
+En mode mémoire, des événements de démonstration sont générés à partir de la date du jour.
