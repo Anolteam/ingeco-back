@@ -1,12 +1,12 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, formations, offers, projects
 from app.api.v1.endpoints import (
     actualites,
     auth,
     demarches,
     evenements,
     favoris,
+    formations,
     offers,
     projects,
 )

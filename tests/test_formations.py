@@ -51,13 +51,16 @@ async def formation_client(
 ) -> AsyncGenerator[AsyncClient, None]:
     user_repo = InMemoryUserRepository()
     for user_id, profile in enumerate((*TypeProfil, TypeProfil.USAGER), start=1):
+        # Seed admins directly; public registration rejects this role.
+        user_factory = UserRegister.model_construct if profile == TypeProfil.ADMIN else UserRegister
         await user_repo.create(
-            UserRegister(
+            user_factory(
                 nom="Test",
                 prenom="Formation",
                 email=f"{profile.value}{user_id}@example.com",
                 type_profil=profile,
                 mot_de_passe="FormationTest123!",  # noqa: S106
+                consentement_rgpd=True,
             ),
             password_hash="unused-in-token-tests",  # noqa: S106
         )
