@@ -6,11 +6,13 @@ from app.repositories.actualite_repository import IActualiteRepository
 from app.repositories.demarche_repository import IDemarcheRepository
 from app.repositories.evenement_repository import IEvenementRepository
 from app.repositories.favori_repository import IFavoriRepository
+from app.repositories.formation_repository import IFormationRepository
 from app.repositories.inscription_repository import IInscriptionRepository
 from app.repositories.memory_actualite_repository import get_actualite_repository
 from app.repositories.memory_demarche_repository import get_demarche_repository
 from app.repositories.memory_evenement_repository import get_evenement_repository
 from app.repositories.memory_favori_repository import get_favori_repository
+from app.repositories.memory_formation_repository import get_formation_repository
 from app.repositories.memory_inscription_repository import get_inscription_repository
 from app.repositories.memory_offer_repository import get_offer_repository
 from app.repositories.memory_project_repository import get_project_repository
@@ -24,10 +26,17 @@ from app.services.auth_service import AuthService
 from app.services.demarche_service import DemarcheService
 from app.services.evenement_service import EvenementService
 from app.services.favori_service import FavoriService
+from app.services.formation_service import FormationService
 from app.services.offer_service import OfferService
 from app.services.project_service import ProjectService
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_formation_service(
+    repo: IFormationRepository = Depends(get_formation_repository),
+) -> FormationService:
+    return FormationService(repository=repo)
 
 
 def get_project_service(

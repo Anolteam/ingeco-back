@@ -77,7 +77,22 @@ def test_demarche_schemas_validation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_in_memory_demarche_repository(demarche_repo: InMemoryDemarcheRepository) -> None:
+async def test_in_memory_demarche_repository(
+    demarche_repo: InMemoryDemarcheRepository,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Real writes can share a timestamp; control time to test ordering after updates.
+    current_time = datetime(2026, 1, 1, tzinfo=UTC)
+
+    class AdvancingClock:
+        @staticmethod
+        def now(_tz: object = None) -> datetime:
+            nonlocal current_time
+            current_time += timedelta(seconds=1)
+            return current_time
+
+    monkeypatch.setattr("app.repositories.memory_demarche_repository.datetime", AdvancingClock)
+
     assert await demarche_repo.list_by_user(1) == []
     assert await demarche_repo.get_by_id(999) is None
     assert await demarche_repo.update_status(999, StatutDemarche.VALIDEE) is None
