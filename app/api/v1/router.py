@@ -4,12 +4,12 @@ from app.api.v1.endpoints import (
     actualites,
     auth,
     demarches,
+    espace_numerique,
     evenements,
     favoris,
     formations,
     offers,
     projects,
-    espace_numerique,
 )
 
 api_router = APIRouter()

@@ -2,16 +2,16 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.exceptions import UnauthorizedException
-from app.repositories.espace_numerique_repository import IEspaceNumeriqueRepository
-from app.repositories.memory_espace_numerique_repository import get_espace_numerique_repository
 from app.repositories.actualite_repository import IActualiteRepository
 from app.repositories.demarche_repository import IDemarcheRepository
+from app.repositories.espace_numerique_repository import IEspaceNumeriqueRepository
 from app.repositories.evenement_repository import IEvenementRepository
 from app.repositories.favori_repository import IFavoriRepository
 from app.repositories.formation_repository import IFormationRepository
 from app.repositories.inscription_repository import IInscriptionRepository
 from app.repositories.memory_actualite_repository import get_actualite_repository
 from app.repositories.memory_demarche_repository import get_demarche_repository
+from app.repositories.memory_espace_numerique_repository import get_espace_numerique_repository
 from app.repositories.memory_evenement_repository import get_evenement_repository
 from app.repositories.memory_favori_repository import get_favori_repository
 from app.repositories.memory_formation_repository import get_formation_repository
@@ -25,8 +25,8 @@ from app.repositories.user_repository import IUserRepository
 from app.schemas.user import UserRead
 from app.services.actualite_service import ActualiteService
 from app.services.auth_service import AuthService
-from app.services.espace_numerique_service import EspaceNumeriqueService
 from app.services.demarche_service import DemarcheService
+from app.services.espace_numerique_service import EspaceNumeriqueService
 from app.services.evenement_service import EvenementService
 from app.services.favori_service import FavoriService
 from app.services.formation_service import FormationService
@@ -40,6 +40,8 @@ def get_espace_numerique_service(
     repo: IEspaceNumeriqueRepository = Depends(get_espace_numerique_repository),
 ) -> EspaceNumeriqueService:
     return EspaceNumeriqueService(repository=repo)
+
+
 def get_formation_service(
     repo: IFormationRepository = Depends(get_formation_repository),
 ) -> FormationService:
