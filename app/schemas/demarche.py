@@ -11,6 +11,8 @@ class TypeDemarche(StrEnum):
     RESERVATION_ESPACE = "reservation_espace"
     ORIENTATION_PROJET = "orientation_projet"
     INSCRIPTION_EVENEMENT = "inscription_evenement"
+    RESERVATION_TRANSPORT = "reservation_transport"
+    DIAGNOSTIC_MOBILITE = "diagnostic_mobilite"
 
 
 class StatutDemarche(StrEnum):

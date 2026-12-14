@@ -99,3 +99,13 @@ Tables MySQL utilisées : `EVENEMENT_AGENDA`, `INSCRIPTION_EVENEMENT`, `ACTUALIT
 (`format_evenement`, `intervenants`, `informations_acces`, `source`, `created_by`) sont conservés en mémoire par
 l'adaptateur MySQL, comme pour les offres d'emploi. Les dates d'agenda sont des heures locales sans fuseau.
 En mode mémoire, des événements de démonstration sont générés à partir de la date du jour.
+
+## Espace 9 — Mobilité Inclusive & Module Chauffeur (`/api/v1/mobilite`)
+
+- `GET/POST /api/v1/mobilite/points` : Cartographie des solutions de transport, vélos partagés, guichets Navigo Solidarité, garages et auto-écoles solidaires.
+- `GET/POST /api/v1/mobilite/dispositifs` : Dispositifs d'aides (Navigo Solidarité, microcrédit véhicule, garages solidaires, aides au permis).
+- `POST /api/v1/mobilite/diagnostics` & `GET /api/v1/mobilite/diagnostics/me` : Diagnostic mobilité personnalisé avec calcul d'itinéraire vers une formation excentrée.
+- `POST /api/v1/mobilite/itineraire` : Calcul d'itinéraire routier (Base Adresse Nationale + OSRM avec repli déterministe local) et estimation tarifaire solidaire.
+- `GET/POST /api/v1/mobilite/bons/me`, `/bons` : Gestion des bons de prise en charge (`BON_TRANSPORT`).
+- `POST/GET /api/v1/mobilite/trajets`, `/trajets/me`, `/trajets/{id}/annuler`, `/trajets/{id}/evaluer` : Réservation, suivi temps réel, trajet calculé du chauffeur et évaluation.
+- `GET/PUT /api/v1/mobilite/chauffeur/profil`, `PATCH /disponibilite`, `GET /courses`, `POST /courses/{id}/accepter|refuser|demarrer|terminer` : Espace opérationnel Chauffeur.

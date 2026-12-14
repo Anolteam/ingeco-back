@@ -79,6 +79,10 @@ class IUserRepository(ABC):
         """Replace the stored password hash for the specified user ID."""
 
     @abstractmethod
+    async def set_role_by_email(self, email: str, role: TypeProfil) -> UserRecord | None:
+        """Assign a new profile role to the account matching the email, if present."""
+
+    @abstractmethod
     async def delete(self, user_id: int) -> bool:
         """Delete a user account by ID and return whether a row was removed."""
 

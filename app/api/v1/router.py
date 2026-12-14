@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     evenements,
     favoris,
     formations,
+    mobilite,
     offers,
     projects,
 )
@@ -22,3 +23,4 @@ api_router.include_router(favoris.router)
 api_router.include_router(demarches.router)
 api_router.include_router(evenements.router)
 api_router.include_router(actualites.router)
+api_router.include_router(mobilite.router)
