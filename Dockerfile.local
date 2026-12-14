@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1.4
+FROM python:3.12-slim AS dev
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt requirements-dev.txt* ./
+
+RUN pip install --no-cache-dir --upgrade pip && \
+    if [ -f requirements-dev.txt ]; then \
+        pip install --no-cache-dir -r requirements-dev.txt; \
+    elif [ -f requirements.txt ]; then \
+        pip install --no-cache-dir -r requirements.txt; \
+    fi
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
+
+ENV ENVIRONMENT=development
+ENV HOST=0.0.0.0
+ENV PORT=8000
+ENV CORS_ORIGINS='["http://localhost:5173","http://127.0.0.1:5173","http://front:5173"]'
+ENV WATCHFILES_FORCE_POLLING=true
+
+EXPOSE 8000
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]

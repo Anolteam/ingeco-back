@@ -4,7 +4,7 @@ from app.core.config import settings
 from app.core.exceptions import ConflictException
 from app.repositories.mysql_user_repository import MySQLUserRepository, open_mysql_connection
 from app.repositories.user_repository import IUserRepository, build_user_record, merge_user_update
-from app.schemas.user import UserRecord, UserRegister, UserUpdate
+from app.schemas.user import TypeProfil, UserRecord, UserRegister, UserUpdate
 
 
 class InMemoryUserRepository(IUserRepository):
@@ -55,6 +55,14 @@ class InMemoryUserRepository(IUserRepository):
 
         self._items[user_id] = existing.model_copy(update={"mot_de_passe_hash": password_hash})
         return True
+
+    async def set_role_by_email(self, email: str, role: TypeProfil) -> UserRecord | None:
+        existing = await self.get_by_email(email)
+        if existing is None:
+            return None
+        updated = existing.model_copy(update={"type_profil": role})
+        self._items[existing.id_utilisateur] = updated
+        return updated
 
     async def delete(self, user_id: int) -> bool:
         if user_id in self._items:

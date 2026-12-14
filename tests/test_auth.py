@@ -990,6 +990,7 @@ def test_user_repository_factory_and_open_mysql_connection(
     assert captured == {
         "host": "db", "port": 3307, "user": "ingeco_user",
         "password": "ingeco_pass", "database": "ingeco_db", "charset": "utf8mb4",
+        "connect_timeout": 5,
     }  # fmt: skip
 
     monkeypatch.setattr(settings, "DATABASE_HOST", None)

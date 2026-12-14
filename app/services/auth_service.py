@@ -28,6 +28,7 @@ from app.schemas.user import (
     TypeProfil,
     UserLogin,
     UserRead,
+    UserRecord,
     UserRegister,
     UserUpdate,
 )
@@ -56,6 +57,21 @@ class AuthService:
         except (KeyError, TypeError, ValueError) as exc:
             raise UnauthorizedException(error_message) from exc
 
+    @staticmethod
+    def _is_bootstrap_admin(email: str) -> bool:
+        if settings.ENVIRONMENT.lower() == "production":
+            return False
+        raw = settings.BOOTSTRAP_ADMIN_EMAILS
+        emails = [raw] if isinstance(raw, str) else list(raw)
+        return email.strip().lower() in {item.strip().lower() for item in emails if item.strip()}
+
+    async def _ensure_bootstrap_admin(self, record: UserRecord) -> UserRecord:
+        if record.type_profil != TypeProfil.ADMIN and self._is_bootstrap_admin(record.email):
+            promoted = await self._repo.set_role_by_email(record.email, TypeProfil.ADMIN)
+            if promoted is not None:
+                return promoted
+        return record
+
     async def register_user(self, user_in: UserRegister) -> UserRead:
         existing = await self._repo.get_by_email(user_in.email)
         if existing is not None:
@@ -63,6 +79,7 @@ class AuthService:
 
         password_hash = hash_password(user_in.mot_de_passe)
         record = await self._repo.create(user_in, password_hash)
+        record = await self._ensure_bootstrap_admin(record)
         return record.to_read()
 
     async def authenticate_user(self, credentials: UserLogin) -> TokenResponse:
@@ -74,6 +91,7 @@ class AuthService:
         if not verify_password(credentials.mot_de_passe, record.mot_de_passe_hash):
             raise UnauthorizedException("Invalid email or password")
 
+        record = await self._ensure_bootstrap_admin(record)
         token = create_access_token(
             subject=record.id_utilisateur,
             extra_claims={
@@ -94,6 +112,7 @@ class AuthService:
         record = await self._repo.get_by_id(user_id)
         if record is None:
             raise UnauthorizedException("User not found")
+        record = await self._ensure_bootstrap_admin(record)
         return record.to_read()
 
     async def update_profile(self, user_id: int, user_in: UserUpdate) -> UserRead:

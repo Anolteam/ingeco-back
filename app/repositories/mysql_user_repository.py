@@ -27,6 +27,7 @@ def open_mysql_connection() -> Any:
         password=settings.DATABASE_PASSWORD,
         database=settings.DATABASE_NAME,
         charset="utf8mb4",
+        connect_timeout=settings.DATABASE_CONNECT_TIMEOUT,
     )
 
 
@@ -89,13 +90,19 @@ def _coerce_optional_date(value: Any) -> date | None:
     return _coerce_date(value)
 
 
+def _coerce_bool(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower() not in ("", "0", "false", "non", "standard", "no")
+    return bool(value)
+
+
 def _row_to_record(row: Any) -> UserRecord:
     data = row if isinstance(row, dict) else dict(zip(_COLUMN_NAMES, row, strict=True))
 
     usager_profile = (
         UsagerProfile(
-            statut_prioritaire=bool(data.get("statut_prioritaire")),
-            besoin_pmr=bool(data.get("besoin_pmr")),
+            statut_prioritaire=_coerce_bool(data.get("statut_prioritaire")),
+            besoin_pmr=_coerce_bool(data.get("besoin_pmr")),
         )
         if data.get("statut_prioritaire") is not None or data.get("besoin_pmr") is not None
         else None
@@ -104,7 +111,7 @@ def _row_to_record(row: Any) -> UserRecord:
         ChauffeurProfile(
             num_permis=data["num_permis"],
             num_carte_vtc=data.get("num_carte_vtc"),
-            en_insertion=bool(data.get("en_insertion")),
+            en_insertion=_coerce_bool(data.get("en_insertion")),
             statut_activite=data.get("statut_activite") or "actif",
         )
         if data.get("num_permis") is not None
@@ -289,6 +296,14 @@ class MySQLUserRepository(IUserRepository):
             "UPDATE UTILISATEUR SET mot_de_passe_hash = %s WHERE id_utilisateur = %s",
             (password_hash, user_id),
         )
+
+    async def set_role_by_email(self, email: str, role: TypeProfil) -> UserRecord | None:
+        normalized = email.strip().lower()
+        self._execute_affected(
+            "UPDATE UTILISATEUR SET type_profil = %s WHERE LOWER(email) = %s",
+            (role.value, normalized),
+        )
+        return await self.get_by_email(normalized)
 
     async def delete(self, user_id: int) -> bool:
         return self._execute_affected(

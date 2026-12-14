@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "ingeco-dev-secret-key-change-in-production-32chars"  # noqa: S105
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    BOOTSTRAP_ADMIN_EMAILS: list[str] | str = ["usager@gmail.com"]
 
     # MySQL Database (used when MySQL repository is active)
     DATABASE_HOST: str | None = None
@@ -25,8 +26,9 @@ class Settings(BaseSettings):
     DATABASE_NAME: str = "ingeco_db"
     DATABASE_USER: str = "ingeco_user"
     DATABASE_PASSWORD: str = ""
+    DATABASE_CONNECT_TIMEOUT: int = 5
 
-    @field_validator("CORS_ORIGINS", mode="before")
+    @field_validator("CORS_ORIGINS", "BOOTSTRAP_ADMIN_EMAILS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: str | list[str]) -> list[str]:
         if isinstance(v, str):

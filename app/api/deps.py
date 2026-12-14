@@ -16,11 +16,16 @@ from app.repositories.memory_evenement_repository import get_evenement_repositor
 from app.repositories.memory_favori_repository import get_favori_repository
 from app.repositories.memory_formation_repository import get_formation_repository
 from app.repositories.memory_inscription_repository import get_inscription_repository
+from app.repositories.memory_mobilite_catalog_repository import get_mobilite_catalog_repository
+from app.repositories.memory_mobilite_transport_repository import get_mobilite_transport_repository
 from app.repositories.memory_offer_repository import get_offer_repository
 from app.repositories.memory_project_repository import get_project_repository
 from app.repositories.memory_user_repository import get_user_repository
+from app.repositories.mobilite_catalog_repository import IMobiliteCatalogRepository
+from app.repositories.mobilite_transport_repository import IMobiliteTransportRepository
 from app.repositories.offer_repository import IOfferRepository
 from app.repositories.project_repository import IProjectRepository
+from app.repositories.routing_gateway import IRoutingGateway, get_routing_gateway
 from app.repositories.user_repository import IUserRepository
 from app.schemas.user import UserRead
 from app.services.actualite_service import ActualiteService
@@ -30,8 +35,11 @@ from app.services.espace_numerique_service import EspaceNumeriqueService
 from app.services.evenement_service import EvenementService
 from app.services.favori_service import FavoriService
 from app.services.formation_service import FormationService
+from app.services.mobilite_catalog_service import MobiliteCatalogService
+from app.services.mobilite_transport_service import MobiliteTransportService
 from app.services.offer_service import OfferService
 from app.services.project_service import ProjectService
+from app.services.ride_tracking_hub import RideTrackingHub, get_ride_tracking_hub
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -102,10 +110,49 @@ def get_auth_service(
     )
 
 
+def get_mobilite_catalog_service(
+    repo: IMobiliteCatalogRepository = Depends(get_mobilite_catalog_repository),
+    routing: IRoutingGateway = Depends(get_routing_gateway),
+    demarche_repo: IDemarcheRepository = Depends(get_demarche_repository),
+) -> MobiliteCatalogService:
+    return MobiliteCatalogService(
+        repository=repo,
+        routing_gateway=routing,
+        demarche_repository=demarche_repo,
+    )
+
+
+def get_mobilite_transport_service(
+    repo: IMobiliteTransportRepository = Depends(get_mobilite_transport_repository),
+    routing: IRoutingGateway = Depends(get_routing_gateway),
+    user_repo: IUserRepository = Depends(get_user_repository),
+    demarche_repo: IDemarcheRepository = Depends(get_demarche_repository),
+    tracking_hub: RideTrackingHub = Depends(get_ride_tracking_hub),
+) -> MobiliteTransportService:
+    return MobiliteTransportService(
+        repository=repo,
+        routing_gateway=routing,
+        user_repository=user_repo,
+        demarche_repository=demarche_repo,
+        tracking_hub=tracking_hub,
+    )
+
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     service: AuthService = Depends(get_auth_service),
 ) -> UserRead:
     if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        raise UnauthorizedException("Missing or invalid authentication credentials")
+    return await service.get_current_user(credentials.credentials)
+
+
+async def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    service: AuthService = Depends(get_auth_service),
+) -> UserRead | None:
+    if credentials is None or not credentials.credentials:
+        return None
+    if credentials.scheme.lower() != "bearer":
         raise UnauthorizedException("Missing or invalid authentication credentials")
     return await service.get_current_user(credentials.credentials)
