@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -6,6 +7,16 @@ from fastapi.responses import RedirectResponse
 from app.api.deps import get_auth_service, get_current_user, get_oauth_service
 from app.core.exceptions import ValidationException
 from app.core.responses import APIResponse
+from app.repositories.demarche_repository import IDemarcheRepository
+from app.repositories.favori_repository import IFavoriRepository
+from app.repositories.memory_demarche_repository import get_demarche_repository
+from app.repositories.memory_favori_repository import get_favori_repository
+from app.repositories.memory_mobilite_catalog_repository import get_mobilite_catalog_repository
+from app.repositories.mobilite_catalog_repository import IMobiliteCatalogRepository
+from app.repositories.role_request_repository import (
+    IRoleRequestRepository,
+    get_role_request_repository,
+)
 from app.schemas.oauth import (
     OAuthAuthorizeResponse,
     OAuthExchangeRequest,
@@ -19,6 +30,7 @@ from app.schemas.user import (
     ResetPasswordRequest,
     TokenResponse,
     TypeProfil,
+    UserDataExport,
     UserLogin,
     UserRead,
     UserRegister,
@@ -102,6 +114,44 @@ async def delete_me(
     """Delete the authenticated user's account (RGPD right to erasure)."""
     await service.delete_account(current_user.id_utilisateur)
     return APIResponse(data=None, message="User account deleted successfully")
+
+
+@router.get(
+    "/me/export",
+    response_model=APIResponse[UserDataExport],
+    status_code=status.HTTP_200_OK,
+)
+async def export_me(
+    current_user: UserRead = Depends(get_current_user),
+    demarche_repo: IDemarcheRepository = Depends(get_demarche_repository),
+    favori_repo: IFavoriRepository = Depends(get_favori_repository),
+    role_request_repo: IRoleRequestRepository = Depends(get_role_request_repository),
+    catalog_repo: IMobiliteCatalogRepository = Depends(get_mobilite_catalog_repository),
+) -> APIResponse[UserDataExport]:
+    """Export all personal data held for the authenticated user (RGPD Art. 15 & 20)."""
+    demarches = await demarche_repo.list_by_user(current_user.id_utilisateur)
+    favoris = await favori_repo.list_by_user(current_user.id_utilisateur)
+    role_requests = await role_request_repo.list_by_user(current_user.id_utilisateur)
+    proposed_points = await catalog_repo.list_points_by_user(current_user.id_utilisateur)
+    export_payload = UserDataExport(
+        exported_at=datetime.now(UTC),
+        legal_basis_notice=(
+            "Export généré au titre des articles 15 (accès) et 20 (portabilité) du RGPD. "
+            "Traitements fondés sur l'exécution du service territorial (Art. 6.1.b) et votre "
+            "consentement explicite pour la géolocalisation et le suivi en direct (Art. 6.1.a)."
+        ),
+        profile=current_user,
+        demarches=[d.model_dump(mode="json") for d in demarches],
+        favoris=[f.model_dump(mode="json") for f in favoris],
+        role_requests=[r.model_dump(mode="json") for r in role_requests],
+        points_proposes=[p.model_dump(mode="json") for p in proposed_points],
+        live_tracking_policy=(
+            "Les coordonnées GPS en direct des chauffeurs sont exclusivement conservées en "
+            "mémoire vive (TTL maximal de 15 minutes), purgées dès l'arrivée, l'annulation "
+            "ou le retrait du consentement, sans aucun archivage d'historique."
+        ),
+    )
+    return APIResponse(data=export_payload, message="RGPD data export generated successfully")
 
 
 @router.post(

@@ -5,15 +5,22 @@ from httpx import AsyncClient
 
 from app.api.deps import (
     get_demarche_repository,
+    get_favori_repository,
     get_mobilite_catalog_repository,
+    get_mobilite_transport_repository,
     get_offer_repository,
+    get_ride_tracking_hub,
     get_role_request_repository,
     get_routing_gateway,
     get_user_repository,
 )
 from app.core.security import hash_password
 from app.repositories.memory_demarche_repository import InMemoryDemarcheRepository
+from app.repositories.memory_favori_repository import InMemoryFavoriRepository
 from app.repositories.memory_mobilite_catalog_repository import InMemoryMobiliteCatalogRepository
+from app.repositories.memory_mobilite_transport_repository import (
+    InMemoryMobiliteTransportRepository,
+)
 from app.repositories.memory_offer_repository import InMemoryOfferRepository
 from app.repositories.memory_user_repository import InMemoryUserRepository
 from app.repositories.role_request_repository import InMemoryRoleRequestRepository
@@ -264,3 +271,117 @@ def test_ride_tracking_hub_ttl_expiration_purge() -> None:
     )
     hub._positions[42] = expired
     assert hub.get_position(42) is None
+
+
+@pytest.mark.asyncio
+async def test_rgpd_clear_driver_position_and_data_export() -> None:
+    user_repo = InMemoryUserRepository()
+    transport_repo = InMemoryMobiliteTransportRepository()
+    catalog_repo = InMemoryMobiliteCatalogRepository()
+    demarche_repo = InMemoryDemarcheRepository()
+    favori_repo = InMemoryFavoriRepository()
+    role_repo = InMemoryRoleRequestRepository()
+    hub = RideTrackingHub()
+
+    async with overridden_client(
+        {
+            get_user_repository: lambda: user_repo,
+            get_mobilite_transport_repository: lambda: transport_repo,
+            get_mobilite_catalog_repository: lambda: catalog_repo,
+            get_demarche_repository: lambda: demarche_repo,
+            get_favori_repository: lambda: favori_repo,
+            get_role_request_repository: lambda: role_repo,
+            get_ride_tracking_hub: lambda: hub,
+            get_routing_gateway: DeterministicRoutingFallback,
+        }
+    ) as client:
+        usager_token, _ = await _seed_and_login(
+            client, user_repo, "passenger@ingeco.fr", TypeProfil.USAGER
+        )
+        chauffeur_token, _ = await _seed_and_login(
+            client, user_repo, "driver@ingeco.fr", TypeProfil.CHAUFFEUR
+        )
+
+        # Driver registers profile and goes online
+        await client.put(
+            "/api/v1/mobilite/chauffeur/profil",
+            headers={"Authorization": f"Bearer {chauffeur_token}"},
+            json={
+                "num_permis": "93-PERM-777",
+                "num_carte_vtc": "VTC-93-777",
+                "en_insertion": True,
+                "zone_intervention": "Saint-Denis",
+                "vehicule": {
+                    "immatriculation": "AA-123-BB",
+                    "marque": "Renault",
+                    "modele": "Kangoo",
+                    "capacite": 4,
+                    "adapte_pmr": True,
+                },
+            },
+        )
+        await client.patch(
+            "/api/v1/mobilite/chauffeur/disponibilite",
+            headers={"Authorization": f"Bearer {chauffeur_token}"},
+            json={"statut_activite": "disponible"},
+        )
+
+        # Passenger books ride
+        depart_dt = (datetime.now(UTC) + timedelta(days=2)).isoformat()
+        ride_resp = await client.post(
+            "/api/v1/mobilite/trajets",
+            headers={"Authorization": f"Bearer {usager_token}"},
+            json={
+                "adresse_depart": "12 Rue de la République, 93200 Saint-Denis",
+                "adresse_arrivee": "3 Esplanade Jean Moulin, 93000 Bobigny",
+                "date_heure_depart": depart_dt,
+                "besoin_pmr": True,
+                "canal_reservation": "web",
+            },
+        )
+        assert ride_resp.status_code == 201
+        trajet_id = ride_resp.json()["data"]["id_trajet"]
+
+        await client.post(
+            f"/api/v1/mobilite/chauffeur/courses/{trajet_id}/accepter",
+            headers={"Authorization": f"Bearer {chauffeur_token}"},
+        )
+
+        # Driver pushes live GPS position
+        pos_resp = await client.post(
+            f"/api/v1/mobilite/trajets/{trajet_id}/position",
+            headers={"Authorization": f"Bearer {chauffeur_token}"},
+            json={"latitude": 48.921, "longitude": 2.385, "speed_kmh": 30},
+        )
+        assert pos_resp.status_code == 200
+        assert pos_resp.json()["data"]["source_position"] == "gps_chauffeur"
+        assert hub.get_position(trajet_id) is not None
+
+        # Passenger cannot purge driver position directly
+        assert (
+            await client.delete(
+                f"/api/v1/mobilite/chauffeur/courses/{trajet_id}/position",
+                headers={"Authorization": f"Bearer {usager_token}"},
+            )
+        ).status_code == 403
+
+        # Driver immediately withdraws GPS sharing -> cleared from memory
+        purge_resp = await client.delete(
+            f"/api/v1/mobilite/chauffeur/courses/{trajet_id}/position",
+            headers={"Authorization": f"Bearer {chauffeur_token}"},
+        )
+        assert purge_resp.status_code == 200
+        assert purge_resp.json()["data"]["source_position"] == "estimation"
+        assert hub.get_position(trajet_id) is None
+
+        # Passenger exports personal data (RGPD Art. 15 & 20)
+        export_resp = await client.get(
+            "/api/v1/auth/me/export",
+            headers={"Authorization": f"Bearer {usager_token}"},
+        )
+        assert export_resp.status_code == 200
+        export_data = export_resp.json()["data"]
+        assert export_data["profile"]["email"] == "passenger@ingeco.fr"
+        assert "hashed_password" not in export_data["profile"]
+        assert "15" in export_data["legal_basis_notice"]
+        assert "15 minutes" in export_data["live_tracking_policy"]

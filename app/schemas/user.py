@@ -1,6 +1,7 @@
 import re
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -227,3 +228,16 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"  # noqa: S105
     expires_in: int
     user: UserRead
+
+
+class UserDataExport(BaseModel):
+    """Machine-readable RGPD export (Articles 15 & 20) of the user's personal data."""
+
+    exported_at: datetime
+    legal_basis_notice: str
+    profile: UserRead
+    demarches: list[dict[str, Any]]
+    favoris: list[dict[str, Any]]
+    role_requests: list[dict[str, Any]]
+    points_proposes: list[dict[str, Any]]
+    live_tracking_policy: str
