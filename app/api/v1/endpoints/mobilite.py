@@ -20,7 +20,10 @@ from app.schemas.mobilite_catalog import (
     DispositifMobiliteRead,
     PointMobiliteCreate,
     PointMobiliteFilters,
+    PointMobiliteModerationDecision,
+    PointMobiliteProposalCreate,
     PointMobiliteRead,
+    StatutValidationPoint,
 )
 from app.schemas.mobilite_transport import (
     AdresseSuggestionRead,
@@ -65,9 +68,74 @@ async def create_point_mobilite(
     current_user: UserRead = Depends(get_current_user),
     service: MobiliteCatalogService = Depends(get_mobilite_catalog_service),
 ) -> APIResponse[PointMobiliteRead]:
-    """Publish a new territorial mobility point (partenaire or admin only)."""
+    """Publish a new territorial mobility point (partenaire, moderateur, or admin only)."""
     created = await service.create_point(point_in, current_user)
     return APIResponse(data=created, message="Mobility point created successfully")
+
+
+@router.post(
+    "/points/propositions",
+    response_model=APIResponse[PointMobiliteRead],
+    status_code=status.HTTP_201_CREATED,
+)
+async def propose_point_mobilite(
+    proposal_in: PointMobiliteProposalCreate,
+    current_user: UserRead = Depends(get_current_user),
+    service: MobiliteCatalogService = Depends(get_mobilite_catalog_service),
+) -> APIResponse[PointMobiliteRead]:
+    """Allow an authenticated user (usager) to propose a territorial POI for moderation."""
+    created = await service.propose_point(proposal_in, current_user)
+    return APIResponse(
+        data=created,
+        message="Proposition de point d'intérêt enregistrée pour validation",
+    )
+
+
+@router.get("/points/mes-propositions", response_model=APIResponse[list[PointMobiliteRead]])
+async def list_my_proposed_points(
+    current_user: UserRead = Depends(get_current_user),
+    service: MobiliteCatalogService = Depends(get_mobilite_catalog_service),
+) -> APIResponse[list[PointMobiliteRead]]:
+    """List points proposed by the authenticated user with their validation status."""
+    items = await service.list_my_proposed_points(current_user)
+    return APIResponse(data=items, message="User proposed mobility points retrieved successfully")
+
+
+@router.get("/points/moderation", response_model=APIResponse[list[PointMobiliteRead]])
+async def list_points_for_moderation(
+    statut: Annotated[StatutValidationPoint | None, Query()] = None,
+    current_user: UserRead = Depends(get_current_user),
+    service: MobiliteCatalogService = Depends(get_mobilite_catalog_service),
+) -> APIResponse[list[PointMobiliteRead]]:
+    """List territorial points for moderator/admin review."""
+    items = await service.list_points_for_moderation(current_user, statut=statut)
+    return APIResponse(data=items, message="Moderation queue retrieved successfully")
+
+
+@router.patch(
+    "/points/{point_id}/moderation",
+    response_model=APIResponse[PointMobiliteRead],
+)
+async def moderate_point_mobilite(
+    point_id: int,
+    decision: PointMobiliteModerationDecision,
+    current_user: UserRead = Depends(get_current_user),
+    service: MobiliteCatalogService = Depends(get_mobilite_catalog_service),
+) -> APIResponse[PointMobiliteRead]:
+    """Validate or refuse a proposed mobility / POI point (moderateur or admin only)."""
+    updated = await service.moderate_point(point_id, decision, current_user)
+    return APIResponse(data=updated, message="Mobility point moderation status updated")
+
+
+@router.delete("/points/{point_id}", response_model=APIResponse[None])
+async def delete_point_mobilite(
+    point_id: int,
+    current_user: UserRead = Depends(get_current_user),
+    service: MobiliteCatalogService = Depends(get_mobilite_catalog_service),
+) -> APIResponse[None]:
+    """Delete a mobility point (moderateur or admin only)."""
+    await service.delete_point(point_id, current_user)
+    return APIResponse(data=None, message="Mobility point deleted successfully")
 
 
 @router.get("/dispositifs", response_model=APIResponse[list[DispositifMobiliteRead]])

@@ -80,17 +80,17 @@ async def _register_and_login(
     chauffeur_profile: dict | None = None,
     user_repo: IUserRepository | None = None,
 ) -> tuple[str, dict]:
-    if type_profil == TypeProfil.ADMIN.value:
+    if type_profil != TypeProfil.USAGER.value:
         repo = user_repo or get_user_repository()
-        admin_reg = UserRegister.model_construct(
+        privileged_reg = UserRegister.model_construct(
             nom="Dupont",
             prenom="Claire",
             email=email.strip().lower(),
-            type_profil=TypeProfil.ADMIN,
+            type_profil=TypeProfil(type_profil),
             mot_de_passe=SAMPLE_PASSWORD,
             consentement_rgpd=True,
         )
-        await repo.create(admin_reg, hash_password(SAMPLE_PASSWORD))
+        await repo.create(privileged_reg, hash_password(SAMPLE_PASSWORD))
     else:
         reg_payload: dict = {
             "nom": "Dupont",
@@ -293,7 +293,7 @@ async def test_api_offers_create_permissions(
     user_repo: InMemoryUserRepository,
 ) -> None:
     partenaire_token, partenaire_user = await _register_and_login(
-        offers_client, "partner1@ingeco.fr", "partenaire"
+        offers_client, "partner1@ingeco.fr", "partenaire", user_repo=user_repo
     )
     usager_token, _ = await _register_and_login(offers_client, "usager@ingeco.fr", "usager")
     chauffeur_token, _ = await _register_and_login(
@@ -301,6 +301,7 @@ async def test_api_offers_create_permissions(
         "chauffeur@ingeco.fr",
         "chauffeur",
         {"num_permis": "B-93-001"},
+        user_repo=user_repo,
     )
     admin_token, admin_user = await _register_and_login(
         offers_client, "admin@ingeco.fr", "admin", user_repo=user_repo
@@ -354,10 +355,10 @@ async def test_api_offers_update_and_delete_permissions(
     user_repo: InMemoryUserRepository,
 ) -> None:
     partenaire1_token, _ = await _register_and_login(
-        offers_client, "creator1@ingeco.fr", "partenaire"
+        offers_client, "creator1@ingeco.fr", "partenaire", user_repo=user_repo
     )
     partenaire2_token, _ = await _register_and_login(
-        offers_client, "creator2@ingeco.fr", "partenaire"
+        offers_client, "creator2@ingeco.fr", "partenaire", user_repo=user_repo
     )
     usager_token, _ = await _register_and_login(offers_client, "viewer@ingeco.fr", "usager")
     admin_token, _ = await _register_and_login(

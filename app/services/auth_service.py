@@ -1,4 +1,5 @@
 import hmac
+import secrets
 from typing import Any
 
 from app.core.config import settings
@@ -92,6 +93,10 @@ class AuthService:
             raise UnauthorizedException("Invalid email or password")
 
         record = await self._ensure_bootstrap_admin(record)
+        return self.issue_token_for_user(record)
+
+    def issue_token_for_user(self, record: UserRecord) -> TokenResponse:
+        """Issue an access token response for a resolved UserRecord."""
         token = create_access_token(
             subject=record.id_utilisateur,
             extra_claims={
@@ -104,6 +109,45 @@ class AuthService:
             expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
             user=record.to_read(),
         )
+
+    async def issue_token_for_user_id(self, user_id: int) -> TokenResponse:
+        """Look up user by ID and issue a fresh JWT access token."""
+        record = await self._repo.get_by_id(user_id)
+        if record is None:
+            raise UnauthorizedException("User not found")
+        record = await self._ensure_bootstrap_admin(record)
+        return self.issue_token_for_user(record)
+
+    async def authenticate_or_register_oauth_user(
+        self,
+        *,
+        email: str,
+        prenom: str,
+        nom: str,
+        type_profil: TypeProfil = TypeProfil.USAGER,
+    ) -> UserRecord:
+        """Return existing user for verified OAuth email or register a new account."""
+        if type_profil == TypeProfil.ADMIN:
+            raise ValidationException("Admin accounts cannot be created via OAuth registration")
+
+        existing = await self._repo.get_by_email(email)
+        if existing is not None:
+            return await self._ensure_bootstrap_admin(existing)
+
+        clean_prenom = (prenom or "").strip()[:50] or email.split("@", 1)[0][:50] or "Ingeco"
+        clean_nom = (nom or "").strip()[:50] or "Utilisateur"
+        random_password = secrets.token_urlsafe(32)
+        password_hash = hash_password(random_password)
+        user_in = UserRegister(
+            nom=clean_nom,
+            prenom=clean_prenom,
+            email=email,
+            mot_de_passe=random_password,
+            type_profil=type_profil,
+            consentement_rgpd=True,
+        )
+        record = await self._repo.create(user_in, password_hash)
+        return await self._ensure_bootstrap_admin(record)
 
     async def get_current_user(self, token: str) -> UserRead:
         payload = decode_access_token(token)

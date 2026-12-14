@@ -6,6 +6,7 @@ from app.schemas.mobilite_catalog import (
     DispositifMobiliteRead,
     PointMobiliteCreate,
     PointMobiliteRead,
+    StatutValidationPoint,
 )
 
 
@@ -18,9 +19,29 @@ class IMobiliteCatalogRepository(ABC):
 
     @abstractmethod
     async def create_point(
-        self, point_in: PointMobiliteCreate, created_by: int
+        self,
+        point_in: PointMobiliteCreate,
+        created_by: int,
+        statut_validation: StatutValidationPoint = StatutValidationPoint.VALIDE,
     ) -> PointMobiliteRead:
         """Persist a new mobility point."""
+
+    @abstractmethod
+    async def list_points_by_user(self, user_id: int) -> list[PointMobiliteRead]:
+        """List mobility points proposed or created by a specific user."""
+
+    @abstractmethod
+    async def moderate_point(
+        self,
+        point_id: int,
+        statut_validation: StatutValidationPoint,
+        motif_moderation: str | None = None,
+    ) -> PointMobiliteRead | None:
+        """Update moderation status and reason for a mobility point."""
+
+    @abstractmethod
+    async def delete_point(self, point_id: int) -> bool:
+        """Delete a mobility point by ID and return whether it existed."""
 
     @abstractmethod
     async def list_dispositifs(self) -> list[DispositifMobiliteRead]:

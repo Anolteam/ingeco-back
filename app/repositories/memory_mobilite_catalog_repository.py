@@ -6,6 +6,7 @@ from app.schemas.mobilite_catalog import (
     DispositifMobiliteRead,
     PointMobiliteCreate,
     PointMobiliteRead,
+    StatutValidationPoint,
     TypeDispositifMobilite,
 )
 
@@ -266,12 +267,19 @@ class InMemoryMobiliteCatalogRepository(IMobiliteCatalogRepository):
             for disp in _seed_dispositifs():
                 self._store_dispositif(disp, created_by=1)
 
-    def _store_point(self, point_in: PointMobiliteCreate, created_by: int) -> PointMobiliteRead:
+    def _store_point(
+        self,
+        point_in: PointMobiliteCreate,
+        created_by: int,
+        statut_validation: StatutValidationPoint = StatutValidationPoint.VALIDE,
+    ) -> PointMobiliteRead:
         point_id = self._next_point_id
         self._next_point_id += 1
         record = PointMobiliteRead(
             id_point=point_id,
             created_by=created_by,
+            statut_validation=statut_validation,
+            motif_moderation=None,
             **point_in.model_dump(),
         )
         self._points[point_id] = record
@@ -294,9 +302,41 @@ class InMemoryMobiliteCatalogRepository(IMobiliteCatalogRepository):
         return sorted(self._points.values(), key=lambda p: p.id_point)
 
     async def create_point(
-        self, point_in: PointMobiliteCreate, created_by: int
+        self,
+        point_in: PointMobiliteCreate,
+        created_by: int,
+        statut_validation: StatutValidationPoint = StatutValidationPoint.VALIDE,
     ) -> PointMobiliteRead:
-        return self._store_point(point_in, created_by=created_by)
+        return self._store_point(
+            point_in,
+            created_by=created_by,
+            statut_validation=statut_validation,
+        )
+
+    async def list_points_by_user(self, user_id: int) -> list[PointMobiliteRead]:
+        items = [p for p in self._points.values() if p.created_by == user_id]
+        return sorted(items, key=lambda p: p.id_point, reverse=True)
+
+    async def moderate_point(
+        self,
+        point_id: int,
+        statut_validation: StatutValidationPoint,
+        motif_moderation: str | None = None,
+    ) -> PointMobiliteRead | None:
+        existing = self._points.get(point_id)
+        if existing is None:
+            return None
+        updated = existing.model_copy(
+            update={
+                "statut_validation": statut_validation,
+                "motif_moderation": motif_moderation,
+            }
+        )
+        self._points[point_id] = updated
+        return updated
+
+    async def delete_point(self, point_id: int) -> bool:
+        return self._points.pop(point_id, None) is not None
 
     async def list_dispositifs(self) -> list[DispositifMobiliteRead]:
         return sorted(self._dispositifs.values(), key=lambda d: d.id_dispositif)

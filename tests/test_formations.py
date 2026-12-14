@@ -31,12 +31,19 @@ PREINSCRIPTION_PAYLOAD = {
     "message": "  Je souhaite découvrir les outils numériques.  ",
 }
 BASE_URL = "/api/v1/formations"
+SEEDED_PROFILES = (
+    TypeProfil.USAGER,
+    TypeProfil.CHAUFFEUR,
+    TypeProfil.PARTENAIRE,
+    TypeProfil.ADMIN,
+    TypeProfil.USAGER,
+)
 
 
 def auth_headers(
     profile: TypeProfil = TypeProfil.ADMIN, *, user_id: int | None = None
 ) -> dict[str, str]:
-    account_id = user_id if user_id is not None else list(TypeProfil).index(profile) + 1
+    account_id = user_id if user_id is not None else SEEDED_PROFILES.index(profile) + 1
     return {"Authorization": f"Bearer {create_access_token(subject=account_id)}"}
 
 
@@ -50,9 +57,13 @@ async def formation_client(
     formation_repo: InMemoryFormationRepository,
 ) -> AsyncGenerator[AsyncClient, None]:
     user_repo = InMemoryUserRepository()
-    for user_id, profile in enumerate((*TypeProfil, TypeProfil.USAGER), start=1):
-        # Seed admins directly; public registration rejects this role.
-        user_factory = UserRegister.model_construct if profile == TypeProfil.ADMIN else UserRegister
+    for user_id, profile in enumerate(SEEDED_PROFILES, start=1):
+        # Seed privileged accounts directly; public registration rejects these roles.
+        user_factory = (
+            UserRegister.model_construct
+            if profile in (TypeProfil.ADMIN, TypeProfil.MODERATEUR)
+            else UserRegister
+        )
         await user_repo.create(
             user_factory(
                 nom="Test",

@@ -53,11 +53,12 @@ class OfferService:
 
     @staticmethod
     def _ensure_can_modify(offer: OfferRead, current_user: UserRead, action: str) -> None:
-        is_admin = current_user.type_profil == TypeProfil.ADMIN
+        is_privileged = current_user.type_profil in (TypeProfil.ADMIN, TypeProfil.MODERATEUR)
         is_creator = offer.created_by == current_user.id_utilisateur
-        if not is_admin and not is_creator:
+        if not is_privileged and not is_creator:
             raise ForbiddenException(
-                f"Only an administrator or the offer creator can {action} this employment offer."
+                f"Only an administrator, moderator, or the offer creator can {action} "
+                "this employment offer."
             )
 
     async def get_offer(self, offer_id: int) -> OfferRead:

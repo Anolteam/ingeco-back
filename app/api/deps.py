@@ -25,6 +25,10 @@ from app.repositories.mobilite_catalog_repository import IMobiliteCatalogReposit
 from app.repositories.mobilite_transport_repository import IMobiliteTransportRepository
 from app.repositories.offer_repository import IOfferRepository
 from app.repositories.project_repository import IProjectRepository
+from app.repositories.role_request_repository import (
+    IRoleRequestRepository,
+    get_role_request_repository,
+)
 from app.repositories.routing_gateway import IRoutingGateway, get_routing_gateway
 from app.repositories.user_repository import IUserRepository
 from app.schemas.user import UserRead
@@ -37,9 +41,11 @@ from app.services.favori_service import FavoriService
 from app.services.formation_service import FormationService
 from app.services.mobilite_catalog_service import MobiliteCatalogService
 from app.services.mobilite_transport_service import MobiliteTransportService
+from app.services.oauth_service import OAuthService
 from app.services.offer_service import OfferService
 from app.services.project_service import ProjectService
 from app.services.ride_tracking_hub import RideTrackingHub, get_ride_tracking_hub
+from app.services.role_request_service import RoleRequestService
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -108,6 +114,19 @@ def get_auth_service(
         favori_repo=favori_repo,
         demarche_repo=demarche_repo,
     )
+
+
+def get_oauth_service(
+    auth_service: AuthService = Depends(get_auth_service),
+) -> OAuthService:
+    return OAuthService(auth_service=auth_service)
+
+
+def get_role_request_service(
+    repo: IRoleRequestRepository = Depends(get_role_request_repository),
+    user_repo: IUserRepository = Depends(get_user_repository),
+) -> RoleRequestService:
+    return RoleRequestService(repository=repo, user_repository=user_repo)
 
 
 def get_mobilite_catalog_service(

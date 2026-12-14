@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -52,12 +53,20 @@ class NiveauFrein(StrEnum):
     ELEVE = "eleve"
 
 
+class StatutValidationPoint(StrEnum):
+    """Moderation workflow status for territorial mobility / POI points."""
+
+    EN_ATTENTE = "en_attente"
+    VALIDE = "valide"
+    REFUSE = "refuse"
+
+
 class PointMobiliteCreate(BaseModel):
     """Payload to publish a new mobility point in Seine-Saint-Denis."""
 
     nom: str = Field(..., min_length=1, max_length=150)
     categorie: CategoriePointMobilite
-    description: str = Field(..., min_length=1, max_length=1000)
+    description: str = Field(default="", max_length=1000)
     adresse: str = Field(..., min_length=1, max_length=255)
     commune: str = Field(..., min_length=1, max_length=100)
     code_postal: str = Field(..., pattern=r"^\d{5}$")
@@ -67,14 +76,66 @@ class PointMobiliteCreate(BaseModel):
     horaires: str | None = Field(default=None, max_length=150)
     lien_externe: str | None = Field(default=None, max_length=255)
 
-    @field_validator("nom", "description", "adresse", "commune", mode="before")
+    @field_validator("nom", "adresse", "commune", mode="before")
     @classmethod
     def strip_required_fields(cls, value: object) -> object:
         return _strip_required_str(value)
 
+    @field_validator("description", mode="before")
+    @classmethod
+    def normalize_description(cls, value: object) -> object:
+        if value is None:
+            return ""
+        return value.strip() if isinstance(value, str) else value
+
     @field_validator("horaires", "lien_externe", mode="before")
     @classmethod
     def normalize_optional_fields(cls, value: object) -> object:
+        return _normalize_optional_str(value)
+
+
+class PointMobiliteProposalCreate(BaseModel):
+    """Lightweight payload for an usager proposing a POI with optional description & GPS."""
+
+    nom: str = Field(..., min_length=1, max_length=150)
+    categorie: CategoriePointMobilite
+    description: str = Field(default="", max_length=1000)
+    adresse: str = Field(..., min_length=1, max_length=255)
+    commune: str = Field(..., min_length=1, max_length=100)
+    code_postal: str = Field(..., pattern=r"^\d{5}$")
+    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
+    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
+    accessible_pmr: bool = False
+    horaires: str | None = Field(default=None, max_length=150)
+    lien_externe: str | None = Field(default=None, max_length=255)
+
+    @field_validator("nom", "adresse", "commune", mode="before")
+    @classmethod
+    def strip_required_fields(cls, value: object) -> object:
+        return _strip_required_str(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def normalize_description(cls, value: object) -> object:
+        if value is None:
+            return ""
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("horaires", "lien_externe", mode="before")
+    @classmethod
+    def normalize_optional_fields(cls, value: object) -> object:
+        return _normalize_optional_str(value)
+
+
+class PointMobiliteModerationDecision(BaseModel):
+    """Moderator or admin validation decision on a proposed mobility / POI point."""
+
+    statut_validation: Literal[StatutValidationPoint.VALIDE, StatutValidationPoint.REFUSE]
+    motif_moderation: str | None = Field(default=None, max_length=500)
+
+    @field_validator("motif_moderation", mode="before")
+    @classmethod
+    def normalize_motif(cls, value: object) -> object:
         return _normalize_optional_str(value)
 
 
@@ -85,6 +146,8 @@ class PointMobiliteRead(PointMobiliteCreate):
 
     id_point: int
     created_by: int | None = None
+    statut_validation: StatutValidationPoint = StatutValidationPoint.VALIDE
+    motif_moderation: str | None = None
 
 
 class PointMobiliteFilters(BaseModel):
