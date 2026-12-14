@@ -16,6 +16,10 @@ _SALT_BYTES = 16
 _ACCESS_PURPOSE = "access"  # noqa: S105
 _PASSWORD_RESET_PURPOSE = "password_reset"  # noqa: S105
 _PASSWORD_RESET_EXPIRE_MINUTES = 15
+_OAUTH_STATE_PURPOSE = "oauth_state"  # noqa: S105
+_OAUTH_STATE_EXPIRE_MINUTES = 10
+_OAUTH_EXCHANGE_PURPOSE = "oauth_exchange"  # noqa: S105
+_OAUTH_EXCHANGE_EXPIRE_SECONDS = 60
 
 
 def hash_password(password: str) -> str:
@@ -210,4 +214,84 @@ def decode_password_reset_token(token: str) -> dict[str, Any]:
         or not pwd_fp.strip()
     ):
         raise UnauthorizedException(invalid_token_msg)
+    return payload
+
+
+def create_oauth_state_token(
+    *,
+    provider: str,
+    mode: str,
+    type_profil: str,
+    frontend_origin: str,
+    callback_url: str,
+    nonce: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create a signed HMAC-SHA256 OAuth state JWT binding CSRF, PKCE-less nonce, and origin."""
+    delta = (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(minutes=_OAUTH_STATE_EXPIRE_MINUTES)
+    )
+    return _create_jwt(
+        subject=provider,
+        extra_claims={
+            "purpose": _OAUTH_STATE_PURPOSE,
+            "provider": provider,
+            "mode": mode,
+            "type_profil": type_profil,
+            "frontend_origin": frontend_origin,
+            "callback_url": callback_url,
+            "nonce": nonce,
+        },
+        expires_delta=delta,
+    )
+
+
+def decode_oauth_state_token(token: str) -> dict[str, Any]:
+    """Decode and validate an OAuth state JWT."""
+    invalid_token_msg = "Invalid or expired OAuth state"  # noqa: S105
+    payload = _decode_jwt(token, invalid_token_msg)
+    if payload.get("purpose") != _OAUTH_STATE_PURPOSE:
+        raise UnauthorizedException(invalid_token_msg)
+    for key in ("provider", "mode", "type_profil", "frontend_origin", "callback_url", "nonce"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise UnauthorizedException(invalid_token_msg)
+    return payload
+
+
+def create_oauth_exchange_code(
+    *,
+    user_id: int,
+    provider: str,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create a short-lived one-time JWT exchange code returned to the frontend callback."""
+    delta = (
+        expires_delta
+        if expires_delta is not None
+        else timedelta(seconds=_OAUTH_EXCHANGE_EXPIRE_SECONDS)
+    )
+    return _create_jwt(
+        subject=user_id,
+        extra_claims={
+            "purpose": _OAUTH_EXCHANGE_PURPOSE,
+            "provider": provider,
+            "jti": secrets.token_urlsafe(16),
+        },
+        expires_delta=delta,
+    )
+
+
+def decode_oauth_exchange_code(token: str) -> dict[str, Any]:
+    """Decode and validate a one-time OAuth exchange code JWT."""
+    invalid_token_msg = "Invalid or expired OAuth exchange code"  # noqa: S105
+    payload = _decode_jwt(token, invalid_token_msg)
+    if payload.get("purpose") != _OAUTH_EXCHANGE_PURPOSE:
+        raise UnauthorizedException(invalid_token_msg)
+    for key in ("provider", "jti"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise UnauthorizedException(invalid_token_msg)
     return payload

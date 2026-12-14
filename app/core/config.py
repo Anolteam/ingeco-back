@@ -20,6 +20,21 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     BOOTSTRAP_ADMIN_EMAILS: list[str] | str = ["usager@gmail.com"]
 
+    # OAuth 2.0 / OIDC social & civic identity providers
+    OAUTH_REDIRECT_BASE_URL: str = ""
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    INDEED_CLIENT_ID: str = ""
+    INDEED_CLIENT_SECRET: str = ""
+    LINKEDIN_CLIENT_ID: str = ""
+    LINKEDIN_CLIENT_SECRET: str = ""
+    FRANCE_IDENTITE_CLIENT_ID: str = ""
+    FRANCE_IDENTITE_CLIENT_SECRET: str = ""
+    FRANCE_IDENTITE_AUTHORIZE_URL: str = "https://app.franceconnect.gouv.fr/api/v2/authorize"
+    FRANCE_IDENTITE_TOKEN_URL: str = "https://app.franceconnect.gouv.fr/api/v2/token"  # noqa: S105
+    FRANCE_IDENTITE_USERINFO_URL: str = "https://app.franceconnect.gouv.fr/api/v2/userinfo"
+    FRANCE_IDENTITE_ACR_VALUES: str = "eidas2"
+
     # MySQL Database (used when MySQL repository is active)
     DATABASE_HOST: str | None = None
     DATABASE_PORT: int = 3306

@@ -37,6 +37,7 @@ from app.services.favori_service import FavoriService
 from app.services.formation_service import FormationService
 from app.services.mobilite_catalog_service import MobiliteCatalogService
 from app.services.mobilite_transport_service import MobiliteTransportService
+from app.services.oauth_service import OAuthService
 from app.services.offer_service import OfferService
 from app.services.project_service import ProjectService
 from app.services.ride_tracking_hub import RideTrackingHub, get_ride_tracking_hub
@@ -108,6 +109,12 @@ def get_auth_service(
         favori_repo=favori_repo,
         demarche_repo=demarche_repo,
     )
+
+
+def get_oauth_service(
+    auth_service: AuthService = Depends(get_auth_service),
+) -> OAuthService:
+    return OAuthService(auth_service=auth_service)
 
 
 def get_mobilite_catalog_service(

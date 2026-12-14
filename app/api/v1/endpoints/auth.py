@@ -1,19 +1,30 @@
-from fastapi import APIRouter, Depends, status
+from typing import Annotated
 
-from app.api.deps import get_auth_service, get_current_user
+from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import RedirectResponse
+
+from app.api.deps import get_auth_service, get_current_user, get_oauth_service
 from app.core.responses import APIResponse
+from app.schemas.oauth import (
+    OAuthAuthorizeResponse,
+    OAuthExchangeRequest,
+    OAuthProviderId,
+    OAuthProviderInfo,
+)
 from app.schemas.user import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
     ForgotPasswordResponse,
     ResetPasswordRequest,
     TokenResponse,
+    TypeProfil,
     UserLogin,
     UserRead,
     UserRegister,
     UserUpdate,
 )
 from app.services.auth_service import AuthService
+from app.services.oauth_service import OAuthService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -128,3 +139,75 @@ async def reset_password(
     """Reset a user's password using a valid password-reset token."""
     await service.reset_password(payload)
     return APIResponse(data=None, message="Password reset successfully")
+
+
+@router.get(
+    "/oauth/providers",
+    response_model=APIResponse[list[OAuthProviderInfo]],
+    status_code=status.HTTP_200_OK,
+)
+async def list_oauth_providers(
+    service: OAuthService = Depends(get_oauth_service),
+) -> APIResponse[list[OAuthProviderInfo]]:
+    """List supported OAuth 2.0 / OIDC providers and their configuration status."""
+    providers = service.list_providers()
+    return APIResponse(data=providers, message="OAuth providers retrieved successfully")
+
+
+@router.get(
+    "/oauth/{provider}/authorize",
+    response_model=APIResponse[OAuthAuthorizeResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def oauth_authorize(
+    provider: OAuthProviderId,
+    frontend_origin: Annotated[str, Query(min_length=7, max_length=255)],
+    mode: Annotated[str, Query()] = "login",
+    type_profil: Annotated[TypeProfil, Query()] = TypeProfil.USAGER,
+    service: OAuthService = Depends(get_oauth_service),
+) -> APIResponse[OAuthAuthorizeResponse]:
+    """Generate a signed OAuth authorization URL for the chosen provider."""
+    data = service.build_authorization_url(
+        provider,
+        mode=mode,
+        type_profil=type_profil,
+        frontend_origin=frontend_origin,
+    )
+    return APIResponse(data=data, message="OAuth authorization URL generated")
+
+
+@router.get(
+    "/oauth/{provider}/callback",
+    status_code=status.HTTP_302_FOUND,
+)
+async def oauth_callback(
+    provider: OAuthProviderId,
+    state: Annotated[str, Query(min_length=10)],
+    code: Annotated[str | None, Query()] = None,
+    error: Annotated[str | None, Query()] = None,
+    error_description: Annotated[str | None, Query()] = None,
+    service: OAuthService = Depends(get_oauth_service),
+) -> RedirectResponse:
+    """Handle OAuth callback, authenticate/register the user, and redirect with exchange code."""
+    redirect_url = await service.handle_callback(
+        provider,
+        state=state,
+        code=code,
+        error=error,
+        error_description=error_description,
+    )
+    return RedirectResponse(url=redirect_url, status_code=status.HTTP_302_FOUND)
+
+
+@router.post(
+    "/oauth/exchange",
+    response_model=APIResponse[TokenResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def oauth_exchange(
+    payload: OAuthExchangeRequest,
+    service: OAuthService = Depends(get_oauth_service),
+) -> APIResponse[TokenResponse]:
+    """Exchange a one-time OAuth code for a platform JWT access token."""
+    token_data = await service.exchange_code(payload.code)
+    return APIResponse(data=token_data, message="OAuth login successful")
