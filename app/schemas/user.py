@@ -33,6 +33,7 @@ class TypeProfil(StrEnum):
     USAGER = "usager"
     CHAUFFEUR = "chauffeur"
     PARTENAIRE = "partenaire"
+    MODERATEUR = "moderateur"
     ADMIN = "admin"
 
 
@@ -100,8 +101,10 @@ class UserRegister(UserBase):
     @field_validator("type_profil")
     @classmethod
     def disallow_admin_registration(cls, value: TypeProfil) -> TypeProfil:
-        if value == TypeProfil.ADMIN:
-            raise ValueError("Admin accounts cannot be created via public registration")
+        if value in (TypeProfil.ADMIN, TypeProfil.MODERATEUR):
+            raise ValueError(
+                "Privileged accounts (admin / moderateur) cannot be created via public registration"
+            )
         return value
 
     @model_validator(mode="after")

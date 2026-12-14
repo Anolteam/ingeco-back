@@ -58,9 +58,20 @@ async def client(
     workspace_repo: InMemoryEspaceNumeriqueRepository,
 ) -> AsyncGenerator[AsyncClient, None]:
     users = InMemoryUserRepository()
-    for user_id, profile in enumerate((*TypeProfil, TypeProfil.USAGER), start=1):
-        # Seed admins directly; public registration rejects this role.
-        user_factory = UserRegister.model_construct if profile == TypeProfil.ADMIN else UserRegister
+    seeded_profiles = (
+        TypeProfil.USAGER,
+        TypeProfil.CHAUFFEUR,
+        TypeProfil.PARTENAIRE,
+        TypeProfil.ADMIN,
+        TypeProfil.USAGER,
+    )
+    for user_id, profile in enumerate(seeded_profiles, start=1):
+        # Seed privileged accounts directly; public registration rejects these roles.
+        user_factory = (
+            UserRegister.model_construct
+            if profile in (TypeProfil.ADMIN, TypeProfil.MODERATEUR)
+            else UserRegister
+        )
         await users.create(
             user_factory(
                 nom="Test",

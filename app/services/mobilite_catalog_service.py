@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from app.core.exceptions import ForbiddenException
+from app.core.exceptions import ForbiddenException, NotFoundException
 from app.repositories.demarche_repository import IDemarcheRepository
 from app.repositories.mobilite_catalog_repository import IMobiliteCatalogRepository
 from app.repositories.routing_gateway import IRoutingGateway
@@ -14,14 +14,18 @@ from app.schemas.mobilite_catalog import (
     NiveauFrein,
     PointMobiliteCreate,
     PointMobiliteFilters,
+    PointMobiliteModerationDecision,
+    PointMobiliteProposalCreate,
     PointMobiliteRead,
     SolutionRecommandee,
     StatutInsertionDiagnostic,
+    StatutValidationPoint,
 )
 from app.schemas.mobilite_transport import ItineraireRead
 from app.schemas.user import TypeProfil, UserRead
 
-_PUBLISHER_PROFILES = frozenset({TypeProfil.ADMIN, TypeProfil.PARTENAIRE})
+_PUBLISHER_PROFILES = frozenset({TypeProfil.ADMIN, TypeProfil.PARTENAIRE, TypeProfil.MODERATEUR})
+_MODERATOR_ROLES = frozenset({TypeProfil.ADMIN, TypeProfil.MODERATEUR})
 
 
 def _collect_freins(
@@ -170,7 +174,8 @@ class MobiliteCatalogService:
         return [
             p
             for p in points
-            if (f.categorie is None or p.categorie == f.categorie)
+            if p.statut_validation == StatutValidationPoint.VALIDE
+            and (f.categorie is None or p.categorie == f.categorie)
             and (f.accessible_pmr is None or p.accessible_pmr == f.accessible_pmr)
             and (not commune_filter or commune_filter in p.commune.lower())
             and (not needle or needle in f"{p.nom} {p.description} {p.adresse} {p.commune}".lower())
@@ -181,9 +186,99 @@ class MobiliteCatalogService:
     ) -> PointMobiliteRead:
         if current_user.type_profil not in _PUBLISHER_PROFILES:
             raise ForbiddenException(
-                "Seuls les partenaires et administrateurs peuvent publier un point mobilité."
+                "Seuls les partenaires, modérateurs et administrateurs peuvent publier directement "
+                "un point mobilité."
             )
-        return await self._repo.create_point(point_in, created_by=current_user.id_utilisateur)
+        return await self._repo.create_point(
+            point_in,
+            created_by=current_user.id_utilisateur,
+            statut_validation=StatutValidationPoint.VALIDE,
+        )
+
+    async def propose_point(
+        self, proposal_in: PointMobiliteProposalCreate, current_user: UserRead
+    ) -> PointMobiliteRead:
+        lat = proposal_in.latitude
+        lon = proposal_in.longitude
+        if lat is None or lon is None:
+            suggestions = await self._routing.suggest_addresses(
+                f"{proposal_in.adresse}, {proposal_in.code_postal} {proposal_in.commune}",
+                limit=1,
+            )
+            if not suggestions:
+                suggestions = await self._routing.suggest_addresses(proposal_in.commune, limit=1)
+            if suggestions:
+                lat = suggestions[0].latitude
+                lon = suggestions[0].longitude
+            else:
+                lat, lon = 48.915, 2.435
+
+        point_in = PointMobiliteCreate(
+            nom=proposal_in.nom,
+            categorie=proposal_in.categorie,
+            description=proposal_in.description,
+            adresse=proposal_in.adresse,
+            commune=proposal_in.commune,
+            code_postal=proposal_in.code_postal,
+            latitude=lat,
+            longitude=lon,
+            accessible_pmr=proposal_in.accessible_pmr,
+            horaires=proposal_in.horaires,
+            lien_externe=proposal_in.lien_externe,
+        )
+        return await self._repo.create_point(
+            point_in,
+            created_by=current_user.id_utilisateur,
+            statut_validation=StatutValidationPoint.EN_ATTENTE,
+        )
+
+    async def list_my_proposed_points(self, current_user: UserRead) -> list[PointMobiliteRead]:
+        return await self._repo.list_points_by_user(current_user.id_utilisateur)
+
+    async def list_points_for_moderation(
+        self,
+        current_user: UserRead,
+        statut: StatutValidationPoint | None = None,
+    ) -> list[PointMobiliteRead]:
+        if current_user.type_profil not in _MODERATOR_ROLES:
+            raise ForbiddenException(
+                "La modération des points d'intérêt est réservée aux modérateurs et "
+                "administrateurs."
+            )
+        points = await self._repo.list_points()
+        if statut is not None:
+            points = [p for p in points if p.statut_validation == statut]
+        return sorted(points, key=lambda p: p.id_point, reverse=True)
+
+    async def moderate_point(
+        self,
+        point_id: int,
+        decision: PointMobiliteModerationDecision,
+        current_user: UserRead,
+    ) -> PointMobiliteRead:
+        if current_user.type_profil not in _MODERATOR_ROLES:
+            raise ForbiddenException(
+                "La validation ou le refus d'un point d'intérêt est réservé aux modérateurs "
+                "et administrateurs."
+            )
+        updated = await self._repo.moderate_point(
+            point_id,
+            decision.statut_validation,
+            decision.motif_moderation,
+        )
+        if updated is None:
+            raise NotFoundException(f"Point d'intérêt '{point_id}' introuvable.")
+        return updated
+
+    async def delete_point(self, point_id: int, current_user: UserRead) -> None:
+        if current_user.type_profil not in _MODERATOR_ROLES:
+            raise ForbiddenException(
+                "La suppression d'un point d'intérêt est réservée aux modérateurs et "
+                "administrateurs."
+            )
+        deleted = await self._repo.delete_point(point_id)
+        if not deleted:
+            raise NotFoundException(f"Point d'intérêt '{point_id}' introuvable.")
 
     async def list_dispositifs(
         self, filters: DispositifMobiliteFilters | None = None

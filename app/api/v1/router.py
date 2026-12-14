@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     mobilite,
     offers,
     projects,
+    role_requests,
 )
 
 api_router = APIRouter()
@@ -24,3 +25,4 @@ api_router.include_router(demarches.router)
 api_router.include_router(evenements.router)
 api_router.include_router(actualites.router)
 api_router.include_router(mobilite.router)
+api_router.include_router(role_requests.router)

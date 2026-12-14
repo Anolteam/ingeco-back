@@ -797,7 +797,7 @@ async def test_api_register_login_and_me(auth_client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_api_register_chauffeur(auth_client: AsyncClient) -> None:
+async def test_api_register_rejects_non_usager_roles(auth_client: AsyncClient) -> None:
     payload = {
         "nom": "Traore", "prenom": "Issa", "email": "issa.traore@example.com",
         "type_profil": "chauffeur", "mot_de_passe": SAMPLE_SECRET, "consentement_rgpd": True,
@@ -807,10 +807,14 @@ async def test_api_register_chauffeur(auth_client: AsyncClient) -> None:
         },
     }  # fmt: skip
     resp = await auth_client.post("/api/v1/auth/register", json=payload)
-    assert resp.status_code == 201
-    data = resp.json()["data"]
-    assert data["type_profil"] == "chauffeur" and data["usager_profile"] is None
-    assert data["chauffeur_profile"]["num_permis"] == "PERMIS-93100"
+    assert resp.status_code == 422
+
+    partenaire_payload = {
+        "nom": "Traore", "prenom": "Issa", "email": "issa.partenaire@example.com",
+        "type_profil": "partenaire", "mot_de_passe": SAMPLE_SECRET, "consentement_rgpd": True,
+    }
+    resp_part = await auth_client.post("/api/v1/auth/register", json=partenaire_payload)
+    assert resp_part.status_code == 422
 
 
 @pytest.mark.asyncio

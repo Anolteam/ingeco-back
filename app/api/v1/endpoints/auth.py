@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import RedirectResponse
 
 from app.api.deps import get_auth_service, get_current_user, get_oauth_service
+from app.core.exceptions import ValidationException
 from app.core.responses import APIResponse
 from app.schemas.oauth import (
     OAuthAuthorizeResponse,
@@ -38,7 +39,12 @@ async def register(
     user_in: UserRegister,
     service: AuthService = Depends(get_auth_service),
 ) -> APIResponse[UserRead]:
-    """Register a new user account."""
+    """Register a new user account (public registration strictly creates usager accounts)."""
+    if user_in.type_profil != TypeProfil.USAGER:
+        raise ValidationException(
+            "L'inscription publique crée uniquement un compte usager. "
+            "Faites une demande depuis votre profil pour devenir chauffeur ou partenaire."
+        )
     user = await service.register_user(user_in)
     return APIResponse(data=user, message="User registered successfully")
 
